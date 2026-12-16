@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0a09">
+<title>Nocturne — a night gallery of masterpieces</title>
+<meta name="description" content="Walk a white, lamp-lit hall of fifty-one masterpieces, from the Mona Lisa to The Starry Night. Step close to any painting, read its story and inspect every brushstroke.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://upload.wikimedia.org" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400;1,500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=17">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+
+<canvas id="scene" aria-label="A curving gallery hall of paintings. Use the arrow keys to walk and Enter to step closer."></canvas>
+<div id="grain" aria-hidden="true"></div>
+
+<!-- ───────── Loader ───────── -->
+<div id="loader" role="status" aria-label="Loading the gallery">
+  <div class="ld-bg" aria-hidden="true"></div>
+  <div class="ld-word" id="ld-word">
+    <span class="ld-half ld-a">Noct</span>
+    <span class="ld-window" aria-hidden="true">
+      <span class="ld-inner">
+        <span class="ld-art"><img id="ld-img" alt=""></span>
+        <svg class="ld-frame" id="ld-frame" viewBox="-14 -30 328 440"></svg>
+      </span>
+    </span>
+    <span class="ld-half ld-b">urne</span>
+  </div>
+  <div class="ld-foot">
+    <span id="ld-cap">A night gallery of masterpieces</span>
+    <em id="ld-title">&nbsp;</em>
+    <span class="ld-count"><span id="ld-pct">000</span></span>
+  </div>
+</div>
+
+<!-- ───────── Header ───────── -->
+<header id="top" class="hud">
+  <button class="brand" id="brand" aria-label="Nocturne, back to the hall">
+    <span class="mark" aria-hidden="true">
+      <svg viewBox="0 0 34 42" width="30" height="37">
+        <rect x="1" y="1" width="32" height="40" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.5"/>
+        <rect x="4.6" y="4.6" width="24.8" height="32.8" fill="none" stroke="currentColor" stroke-width=".7" opacity=".55"/>
+        <path d="M1 1l3.6 3.6M33 1l-3.6 3.6M1 41l3.6-3.6M33 41l-3.6-3.6" stroke="currentColor" stroke-width=".7" opacity=".55"/>
+        <text x="17" y="28.6" text-anchor="middle" fill="currentColor" font-family="Cormorant Garamond, Georgia, serif" font-style="italic" font-weight="500" font-size="19">N</text>
+      </svg>
+    </span>
+    <span class="brand-text"><span id="brand-word">Nocturne</span><small>Night gallery</small></span>
+  </button>
+  <nav class="wings" id="wingnav" aria-label="Wings of the gallery"><span class="wing-ink" id="wing-ink" aria-hidden="true"></span></nav>
+  <div class="top-right">
+    <div class="seg" role="tablist" aria-label="View">
+      <button role="tab" id="tab-room" aria-selected="true">Hall</button>
+      <button role="tab" id="tab-index" aria-selected="false">Index</button>
+    </div>
+    <button class="icon" id="btn-sound" aria-label="Light-switch sounds" aria-pressed="true">
+      <svg viewBox="0 0 24 24" width="19" height="19"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path class="mute" d="M16 9l5 6M21 9l-5 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+    <button class="icon" id="btn-full" aria-label="Full screen">
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+    </button>
+  </div>
+</header>
+
+<div id="hover-tip" aria-hidden="true"></div>
+
+<footer id="bottom" class="hud">
+  <div class="where" aria-live="polite">
+    <p class="where-label">You are standing in</p>
+    <p class="where-wing"><span id="wing-no">I</span><span id="wing-name">The Renaissance</span></p>
+    <p class="where-facing">Facing <em id="facing-title">Mona Lisa</em> <span id="facing-artist">Leonardo da Vinci</span></p>
+  </div>
+
+  <nav class="rail" aria-label="The collection in walking order">
+    <div class="rail-wings" id="rail-wings" aria-hidden="true"></div>
+    <div class="rail-track" id="rail-track"><span class="rail-line" aria-hidden="true"></span><span class="rail-now" id="rail-now" aria-hidden="true"></span></div>
+    <p class="hint"><span class="hint-desk">Scroll, drag or use ← → to walk · click a painting to step closer</span><span class="hint-touch">Swipe to walk · tap a painting to step closer</span></p>
+  </nav>
+
+  <div class="walk">
+    <p class="rail-count"><span id="rail-now-n">1</span><small> / <span id="rail-total">51</span></small></p>
+    <div class="arrows">
+      <button class="round" id="prev" aria-label="Previous painting"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button class="round" id="next" aria-label="Next painting"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
+    </div>
+  </div>
+</footer>
+
+<!-- ───────── Painting card ───────── -->
+<aside id="panel" aria-hidden="true" aria-labelledby="p-title">
+  <div class="pcard">
+    <p class="p-meta"><span id="p-wing"></span><span id="p-count"></span></p>
+    <h2 id="p-title"></h2>
+    <p class="p-artist"><span id="p-artist"></span><span id="p-life"></span></p>
+    <dl class="p-facts">
+      <div><dt>Date</dt><dd id="p-year"></dd></div>
+      <div><dt>Size</dt><dd id="p-size"></dd></div>
+      <div><dt>Medium</dt><dd id="p-medium"></dd></div>
+      <div><dt>Home</dt><dd id="p-where"></dd></div>
+    </dl>
+    <div class="p-tabs" role="tablist" aria-label="About this painting">
+      <button role="tab" id="t-story" aria-selected="true" aria-controls="p-story">The story</button>
+      <button role="tab" id="t-look" aria-selected="false" aria-controls="p-look">Look closer</button>
+    </div>
+    <div class="p-body">
+      <p id="p-story" role="tabpanel" aria-labelledby="t-story"></p>
+      <p id="p-look" role="tabpanel" aria-labelledby="t-look" hidden></p>
+    </div>
+    <div class="p-actions">
+      <button class="primary" id="p-inspect">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5M11 8v6M8 11h6"/></svg>
+        Inspect
+      </button>
+      <button class="round" id="p-prev" aria-label="Previous painting"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button class="round" id="p-next" aria-label="Next painting"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
+      <button class="ghost" id="p-back" aria-label="Step back">Back <kbd>Esc</kbd></button>
+    </div>
+    <p class="p-credit">Public-domain image via <a id="p-source" href="#" target="_blank" rel="noopener">Wikimedia Commons</a></p>
+  </div>
+</aside>
+
+<!-- ───────── Index ───────── -->
+<section id="index" aria-hidden="true" aria-label="Index of works">
+  <div class="index-head">
+    <h2>The collection</h2>
+    <p>Fifty-one works in five wings. Choose one and you will be walked straight to it.</p>
+    <input type="search" id="search" placeholder="Search by title, artist or year" autocomplete="off" aria-label="Search the collection">
+  </div>
+  <div id="index-list"></div>
+  <p class="index-empty" id="index-empty" hidden>Nothing in the room matches that.</p>
+</section>
+
+<!-- ───────── Deep zoom ───────── -->
+<section id="zoom" aria-hidden="true" aria-label="Inspect painting">
+  <div id="zoom-stage"><img id="zoom-img" alt="" draggable="false"></div>
+  <div class="zoom-ui">
+    <p class="zoom-title"><em id="zoom-title"></em> <span id="zoom-artist"></span></p>
+    <div class="zoom-tools">
+      <button class="round" id="z-out" aria-label="Zoom out">−</button>
+      <span id="z-level">100%</span>
+      <button class="round" id="z-in" aria-label="Zoom in">+</button>
+      <button class="ghost" id="z-close">Close <kbd>Esc</kbd></button>
+    </div>
+  </div>
+  <div class="zoom-mini" aria-hidden="true"><img id="zoom-mini-img" alt=""><div id="zoom-mini-box"></div></div>
+  <p class="zoom-loading" id="zoom-loading">Fetching the high-resolution plate…</p>
+</section>
+
+<noscript><p class="nojs">Nocturne needs JavaScript and WebGL to open its doors.</p></noscript>
+
+<script type="module" src="js/main.js?v=17"></script>
+</body>
+</html>
