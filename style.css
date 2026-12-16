@@ -22,7 +22,7 @@ body {
   font: 16px/1.55 var(--sans);
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
-  user-select: none; -webkit-touch-callout: none;
+  user-select: none;
 }
 button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--gilt); outline-offset: 3px; }
@@ -376,7 +376,7 @@ body.zooming #zoom { opacity: 1; pointer-events: auto; }
     top: 0; left: 0; right: 0; height: calc(58px + env(safe-area-inset-top));
     padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
     grid-template-columns: 1fr auto; gap: 8px;
-    border-radius: 0; border: 0; border-bottom: 1px solid rgba(239,233,223,.07);
+    border-radius: 0; border: 0; border-bottom: 1px solid rgba(201,164,92,.16);
     background: linear-gradient(180deg, rgba(10,9,8,.94), rgba(10,9,8,.8));
     box-shadow: 0 12px 34px rgba(0,0,0,.28);
   }
@@ -438,6 +438,7 @@ body.zooming #zoom { opacity: 1; pointer-events: auto; }
   }
   .where, .walk, .arrows { display: contents; }
   .where-label, .rail-count, .facing-word { display: none; }
+  .where-wing::before { content: ''; display: block; width: 96px; height: 8px; margin: 0 auto 12px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 10'%3E%3Cpath d='M0 5h48M72 5h48' stroke='%23c9a45c' stroke-opacity='.7' stroke-width='.8'/%3E%3Cpath d='M60 1.2 63.8 5 60 8.8 56.2 5z' fill='none' stroke='%23e8cf94' stroke-width='.9'/%3E%3C/svg%3E") center / contain no-repeat; }
   .where-wing {
     grid-area: label; display: block; max-width: 100%; margin: 0 0 10px !important;
     font: 500 10.5px/1.2 var(--sans); letter-spacing: .2em; text-transform: uppercase; color: rgba(212,176,104,.95);
@@ -507,6 +508,9 @@ body.zooming #zoom { opacity: 1; pointer-events: auto; }
 }
 /* phones cannot go full screen reliably (iOS refuses it), so the button only shows where it works */
 @media (pointer: coarse) { #btn-full { display: none; } }
+/* the artist sits on its own line under the title */
+.facing-meta { display: block; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
 /* phones held sideways: keep the hall in view, trim the chrome */
 @media (max-height: 520px) and (orientation: landscape) {
   #top { top: max(8px, env(safe-area-inset-top)); height: 52px; border-radius: 15px; }

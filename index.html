@@ -4,20 +4,43 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0a09">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Nocturne — a night gallery of masterpieces">
+<meta property="og:description" content="Walk a lamp-lit hall of fifty-one masterpieces, from the Mona Lisa to The Starry Night.">
+<meta name="twitter:card" content="summary">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='11' fill='%230e0c0a'/%3E%3Cg transform='translate%284 4%29' fill='none' stroke='%23e8cf94' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.5 5.2h27' stroke-width='1.8'/%3E %3Cpath d='M10.2 8.4h19.6' stroke-width='1.3'/%3E %3Cpath d='M12.4 8.6c-3.4 0-5.6 1.9-5.6 4.4 0 2.2 1.7 3.8 3.8 3.8 1.8 0 3.1-1.3 3.1-3 0-1.4-1-2.4-2.3-2.4-1.1 0-1.9.8-1.9 1.8' stroke-width='1.35'/%3E %3Cpath d='M27.6 8.6c3.4 0 5.6 1.9 5.6 4.4 0 2.2-1.7 3.8-3.8 3.8-1.8 0-3.1-1.3-3.1-3 0-1.4 1-2.4 2.3-2.4 1.1 0 1.9.8 1.9 1.8' stroke-width='1.35'/%3E %3Cpath d='M13.8 12.6c1.8 1.5 3.9 2.2 6.2 2.2s4.4-.7 6.2-2.2' stroke-width='1.1' opacity='.8'/%3E %3Cpath d='M14.6 17.4h10.8' stroke-width='1.3'/%3E %3Cpath d='M15 18.2l.5 15.6M25 18.2l-.5 15.6' stroke-width='1.5'/%3E %3Cpath d='M18.3 19v14.6M21.7 19v14.6' stroke-width='.8' opacity='.6'/%3E %3Cpath d='M13.2 34.4h13.6' stroke-width='1.4'/%3E %3Cpath d='M10.6 37.4h18.8' stroke-width='1.8'/%3E%3C/g%3E%3C/svg%3E">
 <title>Nocturne — a night gallery of masterpieces</title>
 <meta name="description" content="Walk a white, lamp-lit hall of fifty-one masterpieces, from the Mona Lisa to The Starry Night. Step close to any painting, read its story and inspect every brushstroke.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://upload.wikimedia.org" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400;1,500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=25">
+<link rel="stylesheet" href="style.css?v=29">
 <script type="importmap">
 { "imports": {
-  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
 } }
 </script>
+<!-- fetch every module at once instead of one after another -->
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/objects/Reflector.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/environments/RoomEnvironment.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/postprocessing/EffectComposer.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/postprocessing/RenderPass.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/postprocessing/UnrealBloomPass.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/postprocessing/ShaderPass.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/postprocessing/OutputPass.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/postprocessing/Pass.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/postprocessing/MaskPass.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/shaders/CopyShader.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/shaders/OutputShader.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/shaders/LuminosityHighPassShader.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/utils/BufferGeometryUtils.js" crossorigin>
+<link rel="modulepreload" href="js/main.js?v=29">
+<link rel="modulepreload" href="js/works.js?v=29">
+<link rel="modulepreload" href="js/audio.js?v=29">
 </head>
 <body>
 
@@ -181,6 +204,6 @@
 
 <noscript><p class="nojs">Nocturne needs JavaScript and WebGL to open its doors.</p></noscript>
 
-<script type="module" src="js/main.js?v=25"></script>
+<script type="module" src="js/main.js?v=29"></script>
 </body>
 </html>

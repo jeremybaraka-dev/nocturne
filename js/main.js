@@ -7,8 +7,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { WORKS, WINGS, img, source } from './works.js?v=25';
-import { Sound } from './audio.js?v=25';
+import { WORKS, WINGS, img, source } from './works.js?v=29';
+import { Sound } from './audio.js?v=29';
 
 const $ = s => document.querySelector(s);
 const body = document.body;
@@ -298,8 +298,8 @@ let floor;
           float cab = 1. - smoothstep(.042 - fw, .042 + fw, cm);       // a cream diamond where four tiles meet
           float vein = pow(1. - abs(sin(dot(q, vec2(2.1, 1.3)) + fbm(q * 1.7 + h * 7.) * 4.)), 28.) * detail;
           base = vec3(.017, .016, .016) * (.75 + .55 * cloud + h * .18) + vec3(.06, .058, .055) * vein;
-          base = mix(base, vec3(.32, .25, .14), joint * .85 * detail);
-          base = mix(base, vec3(.16, .15, .13) * (.9 + .2 * cloud), cab * (.4 + .6 * detail));
+          base = mix(base, vec3(.3, .235, .13), joint * .7 * detail);
+          base = mix(base, vec3(.11, .102, .09) * (.9 + .2 * cloud), cab * (.3 + .7 * detail));
         }
         float strip = max(aaLine(dw - band, .005), aaLine(di - band, .005));
         vec3 V = normalize(cameraPosition - vW);
@@ -372,6 +372,7 @@ const beams = [];
 }
 
 // dust in the light
+let dust;
 {
   const N = MOBILE ? 500 : 1100, pos = new Float32Array(N * 3), seed = new Float32Array(N);
   for (let i = 0; i < N; i++) {
@@ -382,7 +383,7 @@ const beams = [];
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
-  const dust = new THREE.Points(g, new THREE.ShaderMaterial({
+  dust = new THREE.Points(g, new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     uniforms: Object.assign({ uPx: { value: DPR } }, shared),
     vertexShader: LAMP_GLSL_VS + /* glsl */`
@@ -560,16 +561,25 @@ const paintFS = /* glsl */`
 const nearSet = new Set(works.filter(w => Math.abs(wrap(w.theta - items[0].theta)) * MID < 32));
 let nearLoaded = 0;
 function onLoaded(w) { if (nearSet.has(w)) loadProgress(++nearLoaded / nearSet.size); }
+// Graphics memory is budgeted: sharp versions exist only for the paintings nearest to you (8 on a phone,
+// 22 on a computer); the rest fall back to their light 500px image, so no device runs out of memory.
+const HI_MAX = MOBILE ? 8 : 22, HI_W = MOBILE ? 960 : 1280, HI_PAR = MOBILE ? 2 : 3;
 let hiBusy = 0;
+function showTex(w, tex) {
+  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
+  w.mat.uniforms.map.value = tex; w.mat.uniforms.uReady.value = 1;
+}
 function pumpHi() {
-  while (hiBusy < 3) {
-    let best = null, bd = 1e9;
-    for (const w of works) if (w.lo && !w.hiDone && !w.hiLoading) { const d = Math.abs(wrap(w.theta - yaw)); if (d < bd) { bd = d; best = w; } }
-    if (!best) return;
-    const w = best; w.hiLoading = true; hiBusy++;
-    loader.load(img(w.work, (w.work.star || w.dw > 2.3) ? 1280 : 960),
-      tex => { w.setTex(tex); w.hiDone = true; hiBusy--; },
-      undefined, () => { w.hiDone = true; hiBusy--; });
+  const ranked = works.filter(w => w.loTex).sort((a, b) => Math.abs(wrap(a.theta - yaw)) - Math.abs(wrap(b.theta - yaw)));
+  const keep = new Set(ranked.slice(0, HI_MAX));
+  for (const w of works) if (w.hiTex && !keep.has(w)) { showTex(w, w.loTex); w.hiTex.dispose(); w.hiTex = null; }
+  for (const w of keep) {
+    if (hiBusy >= HI_PAR) break;
+    if (w.hiTex || w.hiLoading || w.hiFailed) continue;
+    w.hiLoading = true; hiBusy++;
+    loader.load(img(w.work, (w.work.star || w.dw > 2.3) ? HI_W : 960),
+      tex => { w.hiLoading = false; hiBusy--; w.hiTex = tex; showTex(w, tex); },   // trimmed next pass if you have walked on
+      undefined, () => { w.hiLoading = false; w.hiFailed = true; hiBusy--; });
   }
 }
 
@@ -617,14 +627,8 @@ for (const w of works) {
   scene.add(shadow);
   w.shadowMat = sm;
 
-  w.setTex = tex => {
-    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
-    const old = mat.uniforms.map.value;
-    mat.uniforms.map.value = tex; mat.uniforms.uReady.value = 1;
-    if (old && old !== tex) old.dispose();
-  };
-  loader.load(img(work, 500), tex => { w.setTex(tex); w.lo = true; onLoaded(w); },
-    undefined, () => { w.setTex(placeholder(work)); w.hiDone = true; onLoaded(w); });
+  loader.load(img(work, 500), tex => { w.loTex = tex; showTex(w, tex); onLoaded(w); },
+    undefined, () => { w.loTex = placeholder(work); showTex(w, w.loTex); w.hiFailed = true; onLoaded(w); });
 }
 
 function placeholder(work) {
@@ -761,7 +765,7 @@ const portrait = () => innerWidth < innerHeight;
 // the phone camera, in metres: distance from the wall, steps back, aim ahead, eye and aim heights, lens
 const MPOSE = { d: 5.5, b: 7.4, a: 1.0, eye: 1.6, ly: 1.9, fov: 62, wb: 2.2, wd: .35, wa: .4 };
 let frameW = 1.5;                                   // width of the painting in view, eased, so wide works get more room
-if (/[?&]tune\b/.test(location.search)) window.MPOSE = MPOSE;
+if (/[?&]tune\b/.test(location.search)) { window.MPOSE = MPOSE; setTimeout(() => { window.Q = Q; }); }
 // the resting lens; in close-up it may widen so a large painting fits a narrow screen
 const baseFov = () => portrait() ? MPOSE.fov : innerWidth < 900 ? 66 : 60;
 let fovTarget = baseFov();
@@ -1429,7 +1433,38 @@ function updateIntro(dt) {
 }
 
 /* ───────────────────────── Loop ───────────────────────── */
-let last = performance.now(), whereTimer = 0, hiTick = 0;
+let last = performance.now(), whereTimer = 0, hiTick = 0, idleFrame = false;
+const lastCam = new THREE.Vector3(), lastLook = new THREE.Vector3();
+
+// Quality adapts to the device. Frame times are watched in two-second windows; if a device cannot hold
+// a smooth rate it steps down, one notch at a time: fewer pixels, then no floor reflection, then no glow
+// or dust, then fewer pixels again and no multisampling. It never steps back up, so it never flickers.
+const Q = { level: 0, t0: 0, last: 0, gaps: [], bad: 0 };
+const blackTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); blackTex.needsUpdate = true;
+function setPixels(p) { renderer.setPixelRatio(p); composer.setPixelRatio(p); composer.setSize(innerWidth, innerHeight); }
+// [what it does, the frame rate below which it is taken]
+const QSTEPS = [
+  [() => setPixels(Math.max(1, renderer.getPixelRatio() * .82)), 45],
+  [() => { floor.onBeforeRender = () => {}; floor.material.uniforms.tDiffuse.value = blackTex; }, 45],
+  [() => { bloom.enabled = false; dust.visible = false; }, 40],
+  [() => setPixels(Math.max(.85, renderer.getPixelRatio() * .85)), 30],
+  [() => { for (const t of [composer.renderTarget1, composer.renderTarget2]) { t.samples = 0; t.dispose(); } }, 26],
+];
+function governQuality(now, still) {
+  if (!loadDone || document.hidden || Q.level >= QSTEPS.length) return;
+  if (still || fade > .01 || !Q.t0 || now - Q.last > 250) { Q.t0 = still ? 0 : now; Q.last = now; Q.gaps.length = 0; return; }
+  Q.gaps.push(now - Q.last); Q.last = now;
+  if (now - Q.t0 < 2000) return;
+  const g = Q.gaps, mean = g.reduce((a, b) => a + b, 0) / g.length;
+  const jitter = Math.sqrt(g.reduce((a, b) => a + (b - mean) ** 2, 0) / g.length);
+  const fps = 1000 / mean;
+  Q.t0 = now; g.length = 0;
+  // a steady 30 is a battery-saver cap (iOS Low Power Mode), not a struggling device: leave it alone
+  const capped = fps > 26 && fps < 34 && jitter < 3;
+  const [step, below] = QSTEPS[Q.level];
+  Q.bad = !capped && fps < below ? Q.bad + 1 : 0;
+  if (Q.bad >= 2) { step(); Q.level++; Q.bad = 0; }                  // two poor windows in a row, one notch at a time
+}
 const tmp = new THREE.Vector3(), lc = new THREE.Color();
 function approach(st, v, k, dt) {
   const [a, r, y] = polar(v), f = 1 - Math.exp(-k * dt);
@@ -1547,6 +1582,12 @@ function frame(now) {
     if (whereTimer > .12) { whereTimer = 0; updateWhere(); }
     mapUpdate();
   }
+  // phones rest at half rate when nothing is moving; everything renders at full rate while you walk
+  const moved = camPos.distanceToSquared(lastCam) + camLook.distanceToSquared(lastLook);
+  lastCam.copy(camPos); lastLook.copy(camLook);
+  const still = MOBILE && mode !== 'intro' && fade < .01 && moved < 1e-7;
+  governQuality(now, still);
+  if (still && (idleFrame = !idleFrame)) return;
   composer.render();
 }
 requestAnimationFrame(frame);

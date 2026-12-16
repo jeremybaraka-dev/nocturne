@@ -289,10 +289,14 @@ export const WORKS = [
 
 const enc = s => encodeURIComponent(s).replace(/\(/g, '%28').replace(/\)/g, '%29');
 
+// Images come straight from Wikimedia's global network, which caches these standard sizes near every
+// visitor, so a crowd spreads across its servers instead of queuing behind ours.
+const BASE = 'https://upload.wikimedia.org/wikipedia/commons';
+
 // Wikimedia serves fixed thumbnail widths. Falls back to the original when it is smaller.
 export function img(w, width) {
-  if (w.px[0] <= width) return `https://upload.wikimedia.org/wikipedia/commons/${w.p}/${enc(w.f)}`;
-  return `https://upload.wikimedia.org/wikipedia/commons/thumb/${w.p}/${enc(w.f)}/${width}px-${enc(w.f)}`;
+  if (w.px[0] <= width) return `${BASE}/${w.p}/${enc(w.f)}`;
+  return `${BASE}/thumb/${w.p}/${enc(w.f)}/${width}px-${enc(w.f)}`;
 }
 
 export function source(w) {

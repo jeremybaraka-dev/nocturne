@@ -12,6 +12,24 @@ python -m http.server 5190
 
 Then open http://localhost:5190.
 
+## Deploy to Vercel
+
+The folder is ready to deploy as it is: import the GitHub repository at [vercel.com/new](https://vercel.com/new), leave the framework preset on **Other** with no build command and no output directory, and deploy. `vercel.json` sets:
+
+- caching: the page is always fresh, while the styles and scripts are cached for a year (each release changes their `?v=` number, so visitors never get a stale mix)
+- security headers: no MIME sniffing, no framing by other sites, a strict referrer policy, HTTPS only, and no camera, microphone or location access
+- clean URLs and a styled 404 page
+
+It holds up under a crowd because there is no server code at all. The page, styles and scripts come from Vercel's global network, three.js from jsDelivr's, and the paintings straight from Wikimedia's, each served from near the visitor.
+
+## Speed on every device
+
+- every module is preloaded in parallel, and three.js is the minified build
+- the loader waits only for light 500px images of the paintings near the entrance
+- sharper images stream in nearest-first, and only for the closest paintings (8 on a phone, 22 on a computer), so graphics memory stays small
+- quality adapts to the device: if it cannot hold a smooth frame rate, it steps down a notch at a time (fewer pixels, then no floor reflection, then no glow) and never flickers back. A steady 30fps battery-saver cap is recognised and left alone
+- on phones the hall renders at half rate when nothing moves, which saves battery
+
 ## Getting around
 
 - **Walk:** scroll, swipe, drag, or use ← → (one painting per gesture, at a calm pace)
