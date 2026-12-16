@@ -4,13 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0a09">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='11' fill='%230e0c0a'/%3E%3Cg transform='translate%284 4%29' fill='none' stroke='%23e8cf94' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.5 5.2h27' stroke-width='1.8'/%3E %3Cpath d='M10.2 8.4h19.6' stroke-width='1.3'/%3E %3Cpath d='M12.4 8.6c-3.4 0-5.6 1.9-5.6 4.4 0 2.2 1.7 3.8 3.8 3.8 1.8 0 3.1-1.3 3.1-3 0-1.4-1-2.4-2.3-2.4-1.1 0-1.9.8-1.9 1.8' stroke-width='1.35'/%3E %3Cpath d='M27.6 8.6c3.4 0 5.6 1.9 5.6 4.4 0 2.2-1.7 3.8-3.8 3.8-1.8 0-3.1-1.3-3.1-3 0-1.4 1-2.4 2.3-2.4 1.1 0 1.9.8 1.9 1.8' stroke-width='1.35'/%3E %3Cpath d='M13.8 12.6c1.8 1.5 3.9 2.2 6.2 2.2s4.4-.7 6.2-2.2' stroke-width='1.1' opacity='.8'/%3E %3Cpath d='M14.6 17.4h10.8' stroke-width='1.3'/%3E %3Cpath d='M15 18.2l.5 15.6M25 18.2l-.5 15.6' stroke-width='1.5'/%3E %3Cpath d='M18.3 19v14.6M21.7 19v14.6' stroke-width='.8' opacity='.6'/%3E %3Cpath d='M13.2 34.4h13.6' stroke-width='1.4'/%3E %3Cpath d='M10.6 37.4h18.8' stroke-width='1.8'/%3E%3C/g%3E%3C/svg%3E">
 <title>Nocturne — a night gallery of masterpieces</title>
 <meta name="description" content="Walk a white, lamp-lit hall of fifty-one masterpieces, from the Mona Lisa to The Starry Night. Step close to any painting, read its story and inspect every brushstroke.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://upload.wikimedia.org" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400;1,500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=17">
+<link rel="stylesheet" href="style.css?v=25">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -47,11 +48,18 @@
 <header id="top" class="hud">
   <button class="brand" id="brand" aria-label="Nocturne, back to the hall">
     <span class="mark" aria-hidden="true">
-      <svg viewBox="0 0 34 42" width="30" height="37">
-        <rect x="1" y="1" width="32" height="40" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.5"/>
-        <rect x="4.6" y="4.6" width="24.8" height="32.8" fill="none" stroke="currentColor" stroke-width=".7" opacity=".55"/>
-        <path d="M1 1l3.6 3.6M33 1l-3.6 3.6M1 41l3.6-3.6M33 41l-3.6-3.6" stroke="currentColor" stroke-width=".7" opacity=".55"/>
-        <text x="17" y="28.6" text-anchor="middle" fill="currentColor" font-family="Cormorant Garamond, Georgia, serif" font-style="italic" font-weight="500" font-size="19">N</text>
+      <!-- an Ionic column: the classical temple front of the great museums -->
+      <svg viewBox="0 0 40 40" width="32" height="32" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M6.5 5.2h27" stroke-width="1.8"/>
+        <path d="M10.2 8.4h19.6" stroke-width="1.3"/>
+        <path d="M12.4 8.6c-3.4 0-5.6 1.9-5.6 4.4 0 2.2 1.7 3.8 3.8 3.8 1.8 0 3.1-1.3 3.1-3 0-1.4-1-2.4-2.3-2.4-1.1 0-1.9.8-1.9 1.8" stroke-width="1.35"/>
+        <path d="M27.6 8.6c3.4 0 5.6 1.9 5.6 4.4 0 2.2-1.7 3.8-3.8 3.8-1.8 0-3.1-1.3-3.1-3 0-1.4 1-2.4 2.3-2.4 1.1 0 1.9.8 1.9 1.8" stroke-width="1.35"/>
+        <path d="M13.8 12.6c1.8 1.5 3.9 2.2 6.2 2.2s4.4-.7 6.2-2.2" stroke-width="1.1" opacity=".8"/>
+        <path d="M14.6 17.4h10.8" stroke-width="1.3"/>
+        <path d="M15 18.2l.5 15.6M25 18.2l-.5 15.6" stroke-width="1.5"/>
+        <path d="M18.3 19v14.6M21.7 19v14.6" stroke-width=".8" opacity=".6"/>
+        <path d="M13.2 34.4h13.6" stroke-width="1.4"/>
+        <path d="M10.6 37.4h18.8" stroke-width="1.8"/>
       </svg>
     </span>
     <span class="brand-text"><span id="brand-word">Nocturne</span><small>Night gallery</small></span>
@@ -65,11 +73,25 @@
     <button class="icon" id="btn-sound" aria-label="Light-switch sounds" aria-pressed="true">
       <svg viewBox="0 0 24 24" width="19" height="19"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path class="mute" d="M16 9l5 6M21 9l-5 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
     </button>
+    <button class="icon icon-m" id="btn-index" aria-label="Index of all works" aria-pressed="false">
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="4" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1"/></svg>
+    </button>
+    <button class="icon icon-m burger" id="btn-menu" aria-label="Menu" aria-expanded="false" aria-controls="menu"><span></span><span></span></button>
     <button class="icon" id="btn-full" aria-label="Full screen">
       <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
     </button>
   </div>
 </header>
+
+<!-- ───────── Phone menu ───────── -->
+<nav id="menu" aria-hidden="true" aria-label="Menu">
+  <p class="menu-label">The five wings</p>
+  <ol class="menu-wings" id="menu-wings"></ol>
+  <div class="menu-foot">
+    <button class="menu-link" id="menu-index">The full collection <span id="menu-count">51 works</span></button>
+    <button class="menu-link" id="menu-sound">Light-switch sounds <span id="menu-sound-state">On</span></button>
+  </div>
+</nav>
 
 <div id="hover-tip" aria-hidden="true"></div>
 
@@ -77,7 +99,8 @@
   <div class="where" aria-live="polite">
     <p class="where-label">You are standing in</p>
     <p class="where-wing"><span id="wing-no">I</span><span id="wing-name">The Renaissance</span></p>
-    <p class="where-facing">Facing <em id="facing-title">Mona Lisa</em> <span id="facing-artist">Leonardo da Vinci</span></p>
+    <p class="where-facing"><span class="facing-word">Facing</span> <em id="facing-title">Mona Lisa</em> <span class="facing-meta"><span id="facing-artist">Leonardo da Vinci</span><span id="facing-count"></span></span></p>
+    <button class="cta" id="cta">Step closer <span aria-hidden="true">→</span></button>
   </div>
 
   <nav class="rail" aria-label="The collection in walking order">
@@ -98,6 +121,7 @@
 <!-- ───────── Painting card ───────── -->
 <aside id="panel" aria-hidden="true" aria-labelledby="p-title">
   <div class="pcard">
+    <span class="grab" aria-hidden="true"></span>
     <p class="p-meta"><span id="p-wing"></span><span id="p-count"></span></p>
     <h2 id="p-title"></h2>
     <p class="p-artist"><span id="p-artist"></span><span id="p-life"></span></p>
@@ -157,6 +181,6 @@
 
 <noscript><p class="nojs">Nocturne needs JavaScript and WebGL to open its doors.</p></noscript>
 
-<script type="module" src="js/main.js?v=17"></script>
+<script type="module" src="js/main.js?v=25"></script>
 </body>
 </html>

@@ -19,6 +19,18 @@ Then open http://localhost:5190.
 - **Jump:** use the wings in the header, the timeline at the bottom, or the Index
 - **Link to a painting:** add its id to the address, e.g. `#starry` or `#mona`
 
+## On phones
+
+A narrow screen cannot hold both walls, so phones get their own hall:
+
+- every painting hangs on one wall, in a lower, more intimate hall, and the camera looks along it at three-quarters, so the current painting sits just right of centre and the next ones recede to the left
+- the camera steps back for wide works, and the close-up lens widens just enough for large paintings to fit above the card
+- a full-width header with an index button and a menu of the five wings; a centred caption with "Step closer", round arrows and the timeline
+- swipe left or up to walk on, tap a painting to step closer, drag the card down to step back
+- a lighter renderer (fewer pixels, less multisampling, a smaller reflection) for phone graphics chips
+
+To preview the phone hall on a desktop browser, add `?mobile` to the address and make the window tall and narrow.
+
 ## How it is built
 
 - [three.js](https://threejs.org) (loaded from jsDelivr) renders the hall: custom shaders for the walls, lamps, skylight and marble floor, a planar reflection, bloom and a light colour grade

@@ -7,8 +7,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { WORKS, WINGS, img, source } from './works.js?v=17';
-import { Sound } from './audio.js?v=17';
+import { WORKS, WINGS, img, source } from './works.js?v=25';
+import { Sound } from './audio.js?v=25';
 
 const $ = s => document.querySelector(s);
 const body = document.body;
@@ -31,7 +31,7 @@ try {
   throw e;
 }
 // phones and tablets get a lighter renderer: fewer pixels, less multisampling, a smaller reflection
-const MOBILE = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
+const MOBILE = /[?&]mobile\b/.test(location.search) || matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
 const DPR = Math.min(devicePixelRatio, MOBILE ? 1.35 : 1.6);
 const REFL = MOBILE ? .35 : .5;
 renderer.setPixelRatio(DPR);
@@ -46,7 +46,8 @@ scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
 
 /* ───────────────────────── Layout ───────────────────────── */
 // A ring-shaped hallway. Paintings hang on both walls; you walk down the middle.
-const H = 6.2, EYE = 1.64, GAP = 2.2, WING_SLOT = 4.8, CW = 7.4;
+// phones get a lower, more intimate hall with the art hung a little closer, so paintings fill the frame
+const H = MOBILE ? 4.9 : 6.2, EYE = 1.64, GAP = MOBILE ? 1.55 : 2.2, WING_SLOT = 4.8, CW = 7.4;
 const ROPE = .95;                                                  // rope distance from each wall
 const WALL_AMB = .82;
 
@@ -85,7 +86,7 @@ const wingData = WINGS.map(wing => {
     const t = F.t * (work.frame === 'gilt' ? clamp(.75 + S * .14, .8, 1.1) : 1);
     const inset = (F.liner || 0) + (work.mat || 0);
     const ow = dw + 2 * (inset + t), oh = dh + 2 * (inset + t);
-    return { kind: 'work', work, wing, dw, dh, F, t, inset, ow, oh, side: i % 2 ? 1 : 0 };   // side 0 = right (outer), 1 = left (inner)
+    return { kind: 'work', work, wing, dw, dh, F, t, inset, ow, oh, side: MOBILE ? 0 : (i % 2 ? 1 : 0) };   // side 0 = right (outer), 1 = left (inner); phones hang everything on one wall
   });
   return { wing, out: list.filter(w => !w.side), inn: list.filter(w => w.side) };
 });
@@ -458,7 +459,7 @@ function drawInscription(pt) {
 {
   const stone = new THREE.MeshStandardMaterial({ color: 0xefebe3, roughness: .82, metalness: 0, envMapIntensity: .9 });
   const trim = new THREE.MeshStandardMaterial({ color: 0xe6e1d6, roughness: .6, metalness: 0, envMapIntensity: 1 });
-  const hP = 3.75, pw = .82, pd = .6;
+  const hP = MOBILE ? 3.3 : 3.75, pw = .82, pd = .6;
   const fluteM = new THREE.MeshStandardMaterial({ color: 0xd9d3c7, roughness: .9 });
   const fluteG = new THREE.BoxGeometry(.035, hP - 1.1, .01);
   for (const it of items.filter(i => i.kind === 'wing')) {
@@ -757,17 +758,39 @@ const polar = v => [Math.atan2(v.x, -v.z), Math.hypot(v.x, v.z), v.y];
 let cp, cl;
 
 const portrait = () => innerWidth < innerHeight;
-function setFov() { camera.fov = portrait() ? 64 : innerWidth < 900 ? 66 : 60; }
-setFov();
+// the phone camera, in metres: distance from the wall, steps back, aim ahead, eye and aim heights, lens
+const MPOSE = { d: 5.5, b: 7.4, a: 1.0, eye: 1.6, ly: 1.9, fov: 62, wb: 2.2, wd: .35, wa: .4 };
+let frameW = 1.5;                                   // width of the painting in view, eased, so wide works get more room
+if (/[?&]tune\b/.test(location.search)) window.MPOSE = MPOSE;
+// the resting lens; in close-up it may widen so a large painting fits a narrow screen
+const baseFov = () => portrait() ? MPOSE.fov : innerWidth < 900 ? 66 : 60;
+let fovTarget = baseFov();
+function setFov() { fovTarget = baseFov(); }
+camera.fov = fovTarget;
 
 // stand in the middle of the hall a few steps back, turned a little towards the wall you are looking at
 // (side: +1 = paintings on the right, -1 = on the left)
 function walkPose(y, pos, look, lift = 0, side = 1) {
-  // on a portrait phone the screen is narrow, so stand closer and turn towards the painting itself
-  const pt = portrait();
-  const back = (pt ? 2.5 : 4.6) / MID, ahead = (pt ? .5 : 4.5) / MID;
+  if (portrait()) {
+    // A narrow screen cannot hold the hall, so frame it like a film: stand across from the wall of art,
+    // a few steps back, and look along it at three-quarters. The current painting sits just right of
+    // centre, the next ones recede to the left and the wall curves away like a ribbon.
+    const s = side < 0 ? -1 : 1, wall = s > 0 ? R : RI;
+    const extra = Math.max(0, frameW - 1.5);
+    const d = Math.min(CW - 1.1, MPOSE.d + extra * MPOSE.wd);
+    pos.copy(P(y + (MPOSE.b + extra * MPOSE.wb) / wall, wall - s * d, MPOSE.eye + lift));
+    look.copy(P(y - (MPOSE.a - extra * MPOSE.wa) / wall, wall - s * .3, MPOSE.ly));
+    return;
+  }
+  const back = 4.6 / MID, ahead = 4.5 / MID;
   pos.copy(P(y + back, MID - side * .55, EYE + lift));
-  look.copy(P(y - ahead, MID + side * (pt ? 3.1 : 1.9), pt ? 1.8 : 1.85));
+  look.copy(P(y - ahead, MID + side * 1.9, 1.85));
+}
+// on portrait screens the scene is lifted so the art sits between the header and the controls
+function viewShift() {
+  if (mode === 'focus') return panelSize();
+  if (portrait()) return { x: 0, y: Math.round(clamp(innerHeight * .2, 110, 230)) };
+  return { x: 0, y: 0 };
 }
 walkPose(yaw + .16, camPos, camLook);
 cp = polar(camPos); cl = polar(camLook);
@@ -816,6 +839,7 @@ function markWing(wg) {
   wingNav.querySelectorAll('button').forEach((b, k) => b.setAttribute('aria-current', String(k === i)));
   const b = wingNav.querySelector(`button[data-w="${i}"]`);
   if (b) { wingInk.style.left = (b.offsetLeft + 10) + 'px'; wingInk.style.width = (b.offsetWidth - 20) + 'px'; }
+  document.querySelectorAll('#menu-wings button').forEach((m, k) => m.setAttribute('aria-current', String(k === i)));
 }
 addEventListener('resize', () => lastWing && markWing(lastWing));
 let lastWing = null, lastFacing = null;
@@ -832,6 +856,7 @@ function updateWhere() {
     lastFacing = f;
     const el = $('.where-facing');
     $('#facing-title').textContent = f.work.title; $('#facing-artist').textContent = `${f.work.artist}, ${f.work.year}`;
+    $('#facing-count').textContent = ` · ${f.index + 1} / ${total}`;
     el.classList.remove('swap'); void el.offsetWidth; el.classList.add('swap');
     mapActive(f);
   }
@@ -976,13 +1001,16 @@ $('#t-look').addEventListener('click', () => showTab('look'));
 }
 function openIndex() {
   if (mode === 'intro') return;
+  closeMenu();
   body.classList.add('indexing');
+  $('#btn-index').setAttribute('aria-pressed', 'true');
   $('#index').setAttribute('aria-hidden', 'false');
   $('#tab-index').setAttribute('aria-selected', 'true'); $('#tab-room').setAttribute('aria-selected', 'false');
   setTimeout(() => { if (matchMedia('(hover: hover)').matches) $('#search').focus({ preventScroll: true }); }, 300);
 }
 function closeIndex() {
   body.classList.remove('indexing');
+  $('#btn-index').setAttribute('aria-pressed', 'false');
   $('#index').setAttribute('aria-hidden', 'true');
   $('#tab-index').setAttribute('aria-selected', 'false'); $('#tab-room').setAttribute('aria-selected', 'true');
 }
@@ -990,6 +1018,37 @@ $('#tab-index').addEventListener('click', openIndex);
 $('#tab-room').addEventListener('click', closeIndex);
 $('#brand').addEventListener('click', () => { closeZoom(); closeIndex(); unfocus(); });
 $('#tab-room').textContent = 'Hall';
+$('#btn-index').addEventListener('click', () => body.classList.contains('indexing') ? closeIndex() : openIndex());
+
+/* ───────────────────────── Phone menu ───────────────────────── */
+const menu = $('#menu');
+$('#menu-wings').innerHTML = WINGS.map((wg, k) => {
+  const n = works.filter(w => w.wing === wg).length;
+  return `<li><button data-w="${k}" aria-current="false"><i>${wg.no}</i><span><b>${esc(wg.name)}</b><small>${esc(wg.span)} · ${n} works</small></span></button></li>`;
+}).join('');
+$('#menu-count').textContent = `${total} works`;
+function openMenu() {
+  if (mode === 'intro') return;
+  closeIndex();
+  body.classList.add('menu-open');
+  menu.setAttribute('aria-hidden', 'false');
+  $('#btn-menu').setAttribute('aria-expanded', 'true'); $('#btn-menu').setAttribute('aria-label', 'Close menu');
+}
+function closeMenu() {
+  if (!body.classList.contains('menu-open')) return;
+  body.classList.remove('menu-open');
+  menu.setAttribute('aria-hidden', 'true');
+  $('#btn-menu').setAttribute('aria-expanded', 'false'); $('#btn-menu').setAttribute('aria-label', 'Menu');
+}
+$('#btn-menu').addEventListener('click', () => body.classList.contains('menu-open') ? closeMenu() : openMenu());
+$('#menu-wings').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  closeMenu(); unfocus();
+  travel(items.find(x => x.kind === 'wing' && x.wing === WINGS[+b.dataset.w]).theta);
+});
+$('#menu-index').addEventListener('click', () => { closeMenu(); openIndex(); });
+$('#menu-sound').addEventListener('click', () => $('#btn-sound').click());
+$('#brand').addEventListener('click', closeMenu);
 
 /* ───────────────────────── Zoom viewer ───────────────────────── */
 const Z = { s: 1, x: 0, y: 0, fit: 1, w: 1, h: 1, open: false };
@@ -1045,7 +1104,8 @@ function zoomAt(cx, cy, f) {
   const ptrs = new Map(); let pinch = 0, lastTap = 0;
   zStage.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * .0016)); }, { passive: false });
   zStage.addEventListener('pointerdown', e => {
-    zStage.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { zStage.setPointerCapture(e.pointerId); } catch (err) { /* the pointer already ended */ }
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     zStage.classList.add('drag');
     if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); }
     const now = performance.now();
@@ -1079,11 +1139,38 @@ $('#next').addEventListener('click', () => paced(1));
 $('#btn-sound').addEventListener('click', () => {
   const on = !sound.on; sound.start(); sound.setOn(on);
   $('#btn-sound').setAttribute('aria-pressed', String(on));
+  $('#menu-sound-state').textContent = on ? 'On' : 'Off';
 });
+$('#cta').addEventListener('click', () => { if (mode === 'walk') focus(facing()); });
 $('#btn-full').addEventListener('click', () => {
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
   else document.documentElement.requestFullscreen?.().catch(() => {});
 });
+
+{
+  const card = $('#panel .pcard');
+  let sy = null, dragY = 0;
+  card.addEventListener('pointerdown', e => {
+    if (innerWidth > 820 || e.target.closest('button, a')) return;
+    if (e.clientY - card.getBoundingClientRect().top > 96 || card.scrollTop > 0) return;
+    sy = e.clientY; dragY = 0;
+    try { card.setPointerCapture(e.pointerId); } catch (err) { /* the pointer already ended */ }
+  });
+  card.addEventListener('pointermove', e => {
+    if (sy === null) return;
+    dragY = Math.max(0, e.clientY - sy);
+    card.style.transition = 'none';
+    card.style.transform = `translateY(${dragY}px)`;
+  });
+  const release = () => {
+    if (sy === null) return;
+    card.style.transition = ''; card.style.transform = '';
+    if (dragY > 80) unfocus();
+    sy = null; dragY = 0;
+  };
+  card.addEventListener('pointerup', release);
+  card.addEventListener('pointercancel', release);
+}
 
 /* ───────────────────────── Input ───────────────────────── */
 // Walking is paced. One scroll notch, one swipe or one key press moves exactly one painting,
@@ -1100,6 +1187,7 @@ function paced(dir) {
   if (!canStep()) return false;
   lastStep = performance.now();
   step(dir);
+  body.classList.add('walked');
   return true;
 }
 function pick() {
@@ -1110,20 +1198,24 @@ function pick() {
 }
 canvas.addEventListener('pointerdown', e => {
   if (mode === 'intro') { skipIntro(); return; }
-  down = { x: e.clientX };
+  down = { x: e.clientX, y: e.clientY };
   dragging = false;
-  canvas.setPointerCapture(e.pointerId);
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* the pointer already ended */ }
 });
 canvas.addEventListener('pointermove', e => {
   ptrX = e.clientX; ptrY = e.clientY;
-  px = (e.clientX / innerWidth) * 2 - 1; py = (e.clientY / innerHeight) * 2 - 1;
-  needsPick = true;
+  if (e.pointerType === 'mouse') {                        // the gentle look-around follows a mouse, never a finger
+    px = (e.clientX / innerWidth) * 2 - 1; py = (e.clientY / innerHeight) * 2 - 1;
+    needsPick = true;
+  }
   if (!down) return;
-  const dx = e.clientX - down.x;
-  if (!dragging && Math.abs(dx) > 8) { dragging = true; canvas.classList.add('grabbing'); }
-  if (dragging && Math.abs(dx) > Math.min(110, innerWidth * .12)) {
-    paced(dx < 0 ? 1 : -1);
-    down.x = e.clientX;                                   // a long drag walks on, one painting at a time
+  const dx = e.clientX - down.x, dy = e.clientY - down.y;
+  const horiz = Math.abs(dx) >= Math.abs(dy), mag = horiz ? dx : dy;
+  if (!dragging && Math.hypot(dx, dy) > 8) { dragging = true; canvas.classList.add('grabbing'); }
+  const need = horiz ? Math.min(110, innerWidth * .12) : Math.min(120, innerHeight * .07);
+  if (dragging && Math.abs(mag) > need) {
+    paced(mag < 0 ? 1 : -1);                              // swipe left or up to walk on
+    down.x = e.clientX; down.y = e.clientY;               // a long drag walks on, one painting at a time
   }
 });
 canvas.addEventListener('pointerup', e => {
@@ -1142,7 +1234,7 @@ canvas.addEventListener('pointercancel', () => { down = null; dragging = false; 
 canvas.addEventListener('pointerleave', () => { tip.classList.remove('on'); hoverW = null; px = py = 0; });
 
 addEventListener('wheel', e => {
-  if (mode === 'intro' || Z.open || body.classList.contains('indexing')) return;
+  if (mode === 'intro' || Z.open || body.classList.contains('indexing') || body.classList.contains('menu-open')) return;
   if (e.target.closest('#panel')) return;
   const now = performance.now(), gap = now - lastWheel;
   lastWheel = now;
@@ -1160,6 +1252,7 @@ addEventListener('wheel', e => {
 addEventListener('keydown', e => {
   if (e.target.matches('input')) { if (e.key === 'Escape') closeIndex(); return; }
   if (mode === 'intro') { if (intro && (e.key === 'Escape' || e.key === ' ')) skipIntro(); return; }
+  if (e.key === 'Escape' && body.classList.contains('menu-open')) { closeMenu(); return; }
   if (e.key === 'Escape') {
     if (Z.open) closeZoom(); else if (body.classList.contains('indexing')) closeIndex(); else unfocus();
     return;
@@ -1318,6 +1411,7 @@ function updateIntro(dt) {
   const k = clamp(intro.t / (INTRO_T - .6), 0, 1);
   const e = 1 - Math.pow(1 - k, 3);
   yaw = intro.start + (intro.end - intro.start) * e;
+  frameW = damp(frameW, facing(intro.end).ow, 2.4, dt);
   walkPose(yaw, wantPos, wantLook, (1 - e) * .1, 1);
   kPos = 4;
   lamps.forEach((l, i) => {
@@ -1368,6 +1462,7 @@ function frame(now) {
     const stepM = Math.abs(wrap(yaw - prev)) * MID;
     walked += stepM;
     lookSide = damp(lookSide, facing().side ? -1 : 1, 1.6, dt);
+    frameW = damp(frameW, facing(yawTarget).ow, 2.4, dt);
     const bob = Math.sin(walked * 2.2) * .025 * clamp(stepM / dt / 3, 0, 1);
     walkPose(yaw, wantPos, wantLook, bob + Math.sin(t * .6) * .01, lookSide);
     wantLook.addScaledVector(tmp.set(Math.cos(yaw), 0, Math.sin(yaw)), -pxS * .5); wantLook.y -= pyS * .45;
@@ -1377,10 +1472,14 @@ function frame(now) {
     const w = focusW, ps = panelSize();
     const W = innerWidth, Hh = innerHeight;
     const fullH = Hh + ps.y, availW = W - ps.x, availH = Hh - ps.y - (innerWidth > 820 ? 70 : 60);
+    const dMax = CW - w.off - .6;
+    // the widest lens this painting needs if we stand as far back as the hall allows
+    const tanNeed = Math.max(w.oh * 1.35 * fullH / (2 * dMax * availH), w.ow * 1.22 * fullH / (2 * dMax * availW));
+    fovTarget = clamp(Math.max(baseFov(), 2 * Math.atan(tanNeed) * 180 / Math.PI), 30, 100);
     const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const dist = clamp(Math.max(
       w.oh * 1.35 * fullH / (2 * tan * availH),
-      w.ow * 1.22 * fullH / (2 * tan * availW), 1.7), 1.7, CW - w.off - .6);
+      w.ow * 1.22 * fullH / (2 * tan * availW), 1.7), 1.7, dMax);
     const s = w.side ? 1 : -1;
     wantPos.copy(P(w.theta, w.r + s * (w.off + dist), w.y));
     wantLook.copy(P(w.theta, w.r, w.y - (innerWidth > 820 ? .06 : 0)));
@@ -1396,7 +1495,9 @@ function frame(now) {
   camera.position.copy(camPos);
   camera.lookAt(camLook);
 
-  const ps = mode === 'focus' ? panelSize() : { x: 0, y: 0 };
+  if (mode !== 'focus') fovTarget = baseFov();
+  camera.fov = damp(camera.fov, fovTarget, 3, dt);
+  const ps = viewShift();
   offX = damp(offX, ps.x, 3.2, dt); offY = damp(offY, ps.y, 3.2, dt);
   camera.aspect = (innerWidth + offX) / (innerHeight + offY);
   camera.setViewOffset(innerWidth + offX, innerHeight + offY, offX, offY, innerWidth, innerHeight);
