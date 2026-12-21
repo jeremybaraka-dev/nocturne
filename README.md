@@ -1,6 +1,6 @@
 # Nocturne
 
-A night gallery of masterpieces you can walk through in the browser. Fifty-one public-domain paintings, from the *Mona Lisa* to *The Starry Night*, hang along both walls of a curving, lamp-lit hall. Step up to any painting to read its story, then inspect every brushstroke in a zoomable high-resolution view.
+A night gallery you can walk through in the browser, for paintings that mean more than they show. Fifty-one public-domain works, from *Stańczyk* and the *Allegory of Satan* to *The Last Supper*, hang along both walls of a curving, lamp-lit hall. They are grouped by idea: Fools & Truth, Temptation, Death & Time, Power & Ruin, and The Human Soul. Step up to any painting to read what it means and find the detail that gives it away, then inspect every brushstroke in a zoomable high-resolution view.
 
 ## Run it
 
@@ -26,7 +26,7 @@ It holds up under a crowd because there is no server code at all. The page, styl
 
 - every module is preloaded in parallel, and three.js is the minified build
 - the loader waits only for light 500px images of the paintings near the entrance
-- sharper images stream in nearest-first, and only for the closest paintings (8 on a phone, 22 on a computer), so graphics memory stays small
+- sharper images stream in nearest-first, and only for the closest paintings (8 on a phone, 22 on a computer), so graphics memory stays small; the one you step up to gets the sharpest version of all
 - quality adapts to the device: if it cannot hold a smooth frame rate, it steps down a notch at a time (fewer pixels, then no floor reflection, then no glow) and never flickers back. A steady 30fps battery-saver cap is recognised and left alone
 - on phones the hall renders at half rate when nothing moves, which saves battery
 
@@ -35,7 +35,7 @@ It holds up under a crowd because there is no server code at all. The page, styl
 - **Walk:** scroll, swipe, drag, or use ← → (one painting per gesture, at a calm pace)
 - **Step closer:** click or tap a painting; click it again to inspect it full screen
 - **Jump:** use the wings in the header, the timeline at the bottom, or the Index
-- **Link to a painting:** add its id to the address, e.g. `#starry` or `#mona`
+- **Link to a painting:** add its id to the address, e.g. `#satan` or `#mona`
 
 ## On phones
 
@@ -60,7 +60,8 @@ To preview the phone hall on a desktop browser, add `?mobile` to the address and
 | `index.html` | Page structure: loader, header, painting card, index, zoom viewer |
 | `style.css` | All styling, including the phone layout |
 | `js/main.js` | The hall, camera, input, loader and interface |
-| `js/works.js` | The collection: titles, artists, dates, stories and image sources |
+| `js/works.js` | The collection: titles, artists, dates, meanings and image sources |
+| `js/ornament.js` | The damask relief on the walls and the carving on the frames, drawn in code |
 | `js/audio.js` | The synthesised light-switch sounds |
 
 ## Credits
