@@ -565,8 +565,8 @@ body.zoomed .zoom-mini { opacity: 1; }
   body.live #btn-out { pointer-events: auto; }
   body.focus #btn-out, body.turned #btn-out { pointer-events: none !important; }
   #btn-out span { overflow: hidden; white-space: nowrap; max-width: 100px; transition: max-width .7s var(--ease), opacity .5s; }
-  body.been-out #btn-out { padding: 0 10px; gap: 0; }
-  body.been-out #btn-out span { max-width: 0; opacity: 0; }
+  body.been-out #btn-out, body.walked #btn-out { padding: 0 10px; gap: 0; }
+  body.been-out #btn-out span, body.walked #btn-out span { max-width: 0; opacity: 0; }      /* the words have done their work: only the icon stays */
   #outside {
     display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; text-align: center; padding: 70px 18px max(24px, env(safe-area-inset-bottom)); color: var(--ivory);
     background: linear-gradient(rgba(12,10,8,0), rgba(12,10,8,.45) 45%, rgba(12,10,8,.8)); opacity: 0; visibility: hidden; transform: translateY(14px); transition: opacity .6s ease, transform .8s var(--ease), visibility 0s .6s;

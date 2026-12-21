@@ -52,7 +52,7 @@ lightRoom();
 /* ───────────────────────── Layout ───────────────────────── */
 // A ring-shaped hallway. Paintings hang on both walls; you walk down the middle.
 // phones get a lower, more intimate hall with the art hung a little closer, so paintings fill the frame
-const H = MOBILE ? 4.9 : 6.2, EYE = 1.64, GAP = MOBILE ? 2.15 : 1.9, WING_SLOT = 4.8, CW = 7.4;
+const H = MOBILE ? 4.9 : 6.2, EYE = 1.64, GAP = MOBILE ? .86 : 1.9, WING_SLOT = 4.8, CW = 7.4;
 const ROPE = .95;                                                  // rope distance from each wall
 const WALL_AMB = .82;
 
@@ -817,7 +817,7 @@ async function drawWallText() {
     const m = new THREE.MeshBasicMaterial({ map: t });
     const lw = PLAQUE.w, lh = lw * 375 / 640;
     const dir = w.side ? -1 : 1;                                  // always to the viewer's right
-    const a = w.theta + dir * (w.ow / 2 + (MOBILE && w.ow / w.oh > 1.5 ? .42 : PLAQUE.off) + lw / 2) / w.r;
+    const a = w.theta + dir * (w.ow / 2 + PLAQUE.off + lw / 2) / w.r;
     const lr = w.side ? w.r + .015 : w.r - .015;
     scene.add(onWall(new THREE.Mesh(new THREE.PlaneGeometry(lw, lh), m), a, lr, Math.min(1.4, w.y), w.side));
     textMats.push({ m, lamp: w.lamp, label: true });
@@ -971,7 +971,7 @@ const polar = v => [Math.atan2(v.x, -v.z), Math.hypot(v.x, v.z), v.y];
 let cp, cl;
 
 const portrait = () => innerWidth < innerHeight;
-let ph = null, swing = 0;                                            // the pose in use, eased from one painting to the next
+let ph = null;                                                       // the pose in use, eased from one painting to the next
 if (/[?&]tune\b/.test(location.search)) { setTimeout(() => { window.Q = Q; window.G = { settle: () => { settle = true; }, closeUp, stage, STAGE, stages, turnTo, get tu() { return tu; }, clearArea, travel, renderer, render, works, items, R, RI, step, focus, get yaw() { return yaw; }, camera, sceneRT, scene, floor, finish, glowA, dust, setPixels, beams, restRT, night, get shots() { return shots; }, scales, fitTitle, get resting() { return resting; } }; }); }
 // the resting lens; in close-up it may widen so a large painting fits a narrow screen
 const baseFov = () => portrait() ? (ph ? ph.fov : 52) : innerWidth < 900 ? 66 : 60;
@@ -980,9 +980,10 @@ function setFov() { fovTarget = baseFov(); }
 camera.fov = fovTarget;
 
 /* ── The upright screen ──
-   A narrow screen cannot hold the sweep of the hall, so it has a composition of its own: you stand across the hall
-   from one painting, and it is always whole, centred and large, with the frieze above it and the rope and marble
-   below. The windows are behind you: the visit opens on them, and you can turn round to them at any time. */
+   You stand on the window side of the hall and look along the wall of art as it curves away: the painting you are at
+   is whole and near on the left, the next ones follow it round the bend, with the ceiling above and the marble below.
+   The same view as on a wide screen, composed for a tall one. The windows are behind you: the visit opens on them,
+   and you can turn round to them at any time. */
 const fitCam = new THREE.PerspectiveCamera(), fv = new THREE.Vector3(), fr = new THREE.Vector3();
 // frames one painting inside a clear part of the screen: a camera d metres away, al radians off centre, centred on it
 function framer(w, a, al, eye) {
@@ -1018,20 +1019,29 @@ function freeStage() {
   }
   return stageArea;
 }
-const STAGE = { d: 5.75, al: .2, w: .7, h: .58, wide: .87 };          // metres back, radians off centre, share of the free width and height
-// panoramas may span the screen; the rest leave room for their label, so it is seen whole or not at all
-const isWide = w => w.ow / w.oh > 1.5;
-const spanOf = w => isWide(w) ? STAGE.wide : Math.min(STAGE.w, w.ow / (w.ow + 2 * (PLAQUE.off + PLAQUE.w) + .14));
+// metres from the wall, how far you look along it (radians from straight on), how wide the lens sees (degrees across the
+// screen, whatever its shape), eye height, upward tilt, and where the painting's left edge falls, as a share of the width
+const STAGE = { d: 5.3, turn: 1.04, across: 51, eye: 1.6, tilt: .05, left: .04 };
 const stages = new Map(); let stageKey = '';
 function stage(w) {
   const a = freeStage(), key = [innerWidth, innerHeight, Math.round(a.t), Math.round(a.b)].join();
   if (key !== stageKey) { stages.clear(); stageKey = key; }
   if (stages.has(w)) return stages.get(w);
-  const f = framer(w, a, STAGE.al, THREE.MathUtils.lerp(EYE, w.y, .45));
-  const span = spanOf(w); let lo = 18, hi = 95;                                               // the lens that makes it exactly the size we want
-  for (let k = 0; k < 16; k++) { const m = (lo + hi) / 2, c = f.place(STAGE.d, m); if (Math.max(c.ox / span, c.oy / STAGE.h) > 1) lo = m; else hi = m; }
-  const c = f.place(STAGE.d, hi), p = polar(c.pos), l = polar(c.look);
-  const g = { pa: wrap(p[0] - w.theta), pr: p[1], py: p[2], la: wrap(l[0] - w.theta), lr: l[1], ly: l[2], fov: hi };
+  const fullH = innerHeight * 2 - (a.t + a.b), edge = [-1, 1].map(j => P(w.theta - w.ow / 2 / R, R - w.F.d, w.y + j * w.oh / 2));
+  const fov = Math.min(100, 2 * Math.atan(Math.tan(STAGE.across * Math.PI / 360) * fullH / innerWidth) * 180 / Math.PI);
+  fitCam.fov = fov; fitCam.aspect = innerWidth / fullH; fitCam.updateProjectionMatrix();
+  const pose = off => {                                               // standing `off` metres along the wall from the painting's middle
+    const th = w.theta + off / R, h = th + STAGE.turn, pos = P(th, R - STAGE.d, STAGE.eye);
+    return { pos, look: pos.clone().add(fv.set(Math.sin(h) * Math.cos(STAGE.tilt), Math.sin(STAGE.tilt), -Math.cos(h) * Math.cos(STAGE.tilt)).multiplyScalar(6)) };
+  };
+  let lo = -9, hi = 6;                                                // slide along until its left edge sits where we want it
+  for (let k = 0; k < 18; k++) {
+    const m = (lo + hi) / 2, q = pose(m); fitCam.position.copy(q.pos); fitCam.lookAt(q.look); fitCam.updateMatrixWorld();
+    const x = Math.min(...edge.map(e => fr.copy(e).project(fitCam).x)) * .5 + .5;
+    if (x > STAGE.left) lo = m; else hi = m;
+  }
+  const c = pose((lo + hi) / 2), p = polar(c.pos), l = polar(c.look);
+  const g = { pa: wrap(p[0] - w.theta), pr: p[1], py: p[2], la: wrap(l[0] - w.theta), lr: l[1], ly: l[2], fov };
   stages.set(w, g); return g;
 }
 // where to stand to see a window with the moon in it: the nearest one, from the spot that brings the moon into its panes
@@ -1053,13 +1063,11 @@ function vista(at) {
 let turned = false, tu = 0, tuV = 0, outside = null;                 // turned towards the windows: 0 = paintings, 1 = windows
 const headingOf = v => Math.atan2(v.x, -v.z);
 function phoneWalk(y, pos, look, lift, dt) {
-  const g = stage(facing(yawTarget));
+  const g = stage(facing(yawTarget)); if (settle) ph = null;
   if (!ph) ph = { ...g }; else for (const k in g) ph[k] = damp(ph[k], g[k], 2.3, dt);
-  // on the move you look a little further down the hall, then square up to the painting as you arrive
-  swing = damp(swing, clamp(Math.abs(yawV) * MID / 2.7, 0, 1), 4, dt);
-  pos.copy(P(y + ph.pa - swing * .035, ph.pr, ph.py + lift));
-  look.copy(P(y + ph.la + swing * .035, ph.lr, ph.ly));
-  fovTarget = ph.fov * (1 + swing * .05);
+  pos.copy(P(y + ph.pa, ph.pr, ph.py + lift));
+  look.copy(P(y + ph.la, ph.lr, ph.ly + lift));
+  fovTarget = ph.fov;
   if (tu > .0005 && outside) {                                       // turning round: through the length of the hall, never through the wall
     const e = tu * tu * (3 - 2 * tu), dA = look.clone().sub(pos), dB = outside.look.clone().sub(outside.pos);
     const hA = headingOf(dA), hB = hA + ((headingOf(dB) - hA) % TAU + TAU) % TAU, h = hA + (hB - hA) * e;
@@ -1109,8 +1117,9 @@ function ignite(i, delay = 0, quiet = false) {
     sound.clunk(delay, (lamps[i].side ? -.5 : .5) * hd, clamp(1.2 - Math.abs(ahead) / 40, .15, 1));
   }
 }
-// the painting you are looking at: nearest, but anything behind you counts as further away
-function facing(at = yaw) {
+// the painting you are looking at: nearest, but anything behind you counts as further away. Upright, the hang is so close
+// that it is always the one you are walking to: the same one the camera is framing
+function facing(at = portrait() ? yawTarget : yaw) {
   let best = null, bd = 1e9;
   for (const w of works) {
     const d = hd * wrap(w.theta - at), score = Math.abs(d) + (d > .002 ? 2.5 / MID : 0);
@@ -1119,6 +1128,7 @@ function facing(at = yaw) {
   return best;
 }
 function wingAt(at = yaw) {
+  if (portrait()) return facing().wing;
   let best = null, bd = 1e9;
   for (const it of items) { const d = Math.abs(wrap(it.theta - at)); if (d < bd) { bd = d; best = it; } }
   return best.wing;

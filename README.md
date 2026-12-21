@@ -40,9 +40,9 @@ It holds up under a crowd because there is no server code at all. The page, styl
 
 ## On phones
 
-A narrow screen cannot hold the whole hall, so phones get their own version:
+Phones get the same walk down the hall, composed for a tall screen:
 
-- a hall and a composition of their own: you stand across from one painting at a time, whole, centred and large, on a bigger hang, with the frieze above and the marble below
+- the curved wall sweeps across the screen: the painting you are at is near and whole, the next ones follow it round the bend, with the ceiling above and their reflections in the marble below. The paintings hang closer together than on a computer, so three or four are in view at once, and the lens adapts to the shape of the screen
 - the visit opens on the moonlit window and turns through the hall to the first painting; "Look outside" turns you back to the windows at any time
 - close-ups are straight on and fill the space above a slim sheet, whose height never changes; date, size and museum sit in their own Details tab
 - a full-width header with an index button and a menu of the four rooms; a slim caption that never changes height, so the art never shifts
