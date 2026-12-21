@@ -1,6 +1,6 @@
 # Nocturne
 
-A night gallery you can walk through in the browser, for paintings that mean more than they show. Fifty-one public-domain works, from *Stańczyk* and the *Allegory of Satan* to *The Last Supper*, hang along both walls of a curving, lamp-lit hall. They are grouped by idea: Fools & Truth, Temptation, Death & Time, Power & Ruin, and The Human Soul. Step up to any painting to read what it means and find the detail that gives it away, then inspect every brushstroke in a zoomable high-resolution view.
+A night gallery you can walk through in the browser, for paintings that mean more than they show. Fifty-seven public-domain works, from *Stańczyk* and the *Allegory of Satan* to *The Last Supper*, hang along both walls of a curving, lamp-lit hall. They are grouped by idea: Good & Evil, Faith & Doubt, Death & Time, and Power & Ruin. The tour goes out along one wall and back along the other, so the art is always on your left and the next painting is always to the right. Step up to any painting to read what it means and find the detail that gives it away, then inspect every brushstroke in a zoomable high-resolution view.
 
 ## Run it
 
@@ -26,7 +26,7 @@ It holds up under a crowd because there is no server code at all. The page, styl
 
 - every module is preloaded in parallel, and three.js is the minified build
 - the loader waits only for light 500px images of the paintings near the entrance
-- sharper images stream in nearest-first, and only for the closest paintings (8 on a phone, 22 on a computer), so graphics memory stays small; the one you step up to gets the sharpest version of all
+- sharper images stream in nearest-first, and only for the closest paintings (8 on a phone, 16 on a computer), so graphics memory stays small; the one you step up to gets the sharpest version of all
 - quality adapts to the device: if it cannot hold a smooth frame rate, it steps down a notch at a time (fewer pixels, then no floor reflection, then no glow) and never flickers back. A steady 30fps battery-saver cap is recognised and left alone
 - on phones the hall renders at half rate when nothing moves, which saves battery
 
@@ -41,9 +41,9 @@ It holds up under a crowd because there is no server code at all. The page, styl
 
 A narrow screen cannot hold both walls, so phones get their own hall:
 
-- every painting hangs on one wall, in a lower, more intimate hall, and the camera looks along it at three-quarters, so the current painting sits just right of centre and the next ones recede to the left
+- every painting hangs on one wall, in a lower, more intimate hall, and the camera looks along it at three-quarters, so the current painting sits just left of centre and the next ones recede to the right
 - the camera steps back for wide works, and the close-up lens widens just enough for large paintings to fit above the card
-- a full-width header with an index button and a menu of the five wings; a centred caption with "Step closer", round arrows and the timeline
+- a full-width header with an index button and a menu of the four wings; a centred caption with "Step closer", round arrows and the timeline
 - swipe left or up to walk on, tap a painting to step closer, drag the card down to step back
 - a lighter renderer (fewer pixels, less multisampling, a smaller reflection) for phone graphics chips
 
@@ -61,7 +61,7 @@ To preview the phone hall on a desktop browser, add `?mobile` to the address and
 | `style.css` | All styling, including the phone layout |
 | `js/main.js` | The hall, camera, input, loader and interface |
 | `js/works.js` | The collection: titles, artists, dates, meanings and image sources |
-| `js/ornament.js` | The damask relief on the walls and the carving on the frames, drawn in code |
+| `js/ornament.js` | The damask, frieze, coffers and frame carving, all drawn in code |
 | `js/audio.js` | The synthesised light-switch sounds |
 
 ## Credits

@@ -1,15 +1,11 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { WORKS, WINGS, img, source } from './works.js?v=34';
-import { Sound } from './audio.js?v=34';
-import { damaskTexture, carving, REPEAT } from './ornament.js?v=34';
+import { WORKS, WINGS, img, source } from './works.js?v=43';
+import { Sound } from './audio.js?v=43';
+import { damaskTexture, friezeTexture, cofferTexture, carving, REPEAT } from './ornament.js?v=43';
 
 const $ = s => document.querySelector(s);
 const body = document.body;
@@ -32,18 +28,21 @@ try {
   throw e;
 }
 // phones and tablets get a lighter renderer: fewer pixels, less multisampling, a smaller reflection
-const MOBILE = /[?&]mobile\b/.test(location.search) || matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
-const DPR = Math.min(devicePixelRatio, MOBILE ? 1.7 : 2);
+const MOBILE = /[?&]mobile\b/.test(location.search) || matchMedia('(pointer: coarse)').matches || innerWidth < 760;
+const DPR = Math.min(devicePixelRatio, MOBILE ? 1.7 : 1.5);
 const REFL = MOBILE ? .35 : .5;
 renderer.setPixelRatio(DPR);
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.NeutralToneMapping;
 
 const scene = new THREE.Scene();
+function lightRoom() { const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), .04).texture; pm.dispose(); }
+// If the graphics card resets (sleep, driver update, memory pressure), three.js uploads the scene again,
+// but light that was rendered on the card is gone: render it once more.
+canvas.addEventListener('webglcontextrestored', () => setTimeout(lightRoom));
 scene.background = new THREE.Color(0x050507);
 const camera = new THREE.PerspectiveCamera(56, innerWidth / innerHeight, .05, 160);
-const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
+lightRoom();
 
 /* ───────────────────────── Layout ───────────────────────── */
 // A ring-shaped hallway. Paintings hang on both walls; you walk down the middle.
@@ -69,7 +68,7 @@ const FRAMES = {
   light:    { t: .14, d: .085, parts: [['light', 'paleGold']], liner: .045 },
   dark:     { t: .165, d: .1, parts: [['lip', 'gold'], ['ebony', 'ebony']] },
   thin:     { t: .045, d: .055, parts: [['thin', 'black']] },
-  thinGold: { t: .055, d: .06, parts: [['thin', 'gold']] },
+  thinGold: { t: .13, d: .085, parts: [['light', 'gold']] },
 };
 
 function dims(w) {
@@ -79,64 +78,85 @@ function dims(w) {
   return { S, dw: S * Math.sqrt(a), dh: S / Math.sqrt(a) };
 }
 
-// build the works for each wing and split them between the two walls
-const wingData = WINGS.map(wing => {
-  const list = WORKS.filter(w => w.wing === wing.id).map((work, i) => {
+// The tour keeps the art on your left the whole way, so the next painting is always to the right of this one.
+// It goes round the outer wall first (dir -1: angles grow), turns, and comes back along the inner wall
+// (dir 1: angles shrink). Each sector of the ring is one wing on the outer wall and one on the inner wall.
+// Phones have only the outer wall.
+const wingData = WINGS.map((wing, k) => {
+  const inner = !MOBILE && k >= Math.ceil(WINGS.length / 2);
+  return { wing, inner, list: WORKS.filter(w => w.wing === wing.id).map(work => {
     const { S, dw, dh } = dims(work);
     const F = FRAMES[work.frame];
     const t = F.t * (work.frame === 'gilt' ? clamp(.75 + S * .14, .8, 1.1) : 1);
     const inset = (F.liner || 0) + (work.mat || 0);
     const ow = dw + 2 * (inset + t), oh = dh + 2 * (inset + t);
-    return { kind: 'work', work, wing, dw, dh, F, t, inset, ow, oh, side: MOBILE ? 0 : (i % 2 ? 1 : 0) };   // side 0 = right (outer), 1 = left (inner); phones hang everything on one wall
-  });
-  return { wing, out: list.filter(w => !w.side), inn: list.filter(w => w.side) };
+    return { kind: 'work', work, wing, dw, dh, F, t, inset, ow, oh, side: inner ? 1 : 0, dir: inner ? 1 : -1 };   // side 0 = outer wall, 1 = inner
+  }) };
 });
+const outerW = wingData.filter(d => !d.inner), innerW = wingData.filter(d => d.inner).reverse();
+const sectors = outerW.map((out, i) => ({ out, inn: innerW[i] }));
+const CLEAR = 1.1;                                                 // clear wall beside a doorway
 
 // solve for the radius so that everything fits exactly once round the ring
 let R = 24;
-const wingAngle = (d, r) => {
-  const so = d.out.reduce((a, w) => a + w.ow + GAP, 0), si = d.inn.reduce((a, w) => a + w.ow + GAP, 0);
-  return WING_SLOT / r + Math.max(so / r, si / (r - CW));
-};
-for (let k = 0; k < 40; k++) R *= wingData.reduce((a, d) => a + wingAngle(d, R), 0) / TAU;
+const need = d => d ? WING_SLOT + CLEAR + d.list.reduce((a, w) => a + w.ow + GAP, 0) : 0;
+const sectorAngle = (s, r) => Math.max(need(s.out) / r, need(s.inn) / (r - CW));
+for (let k = 0; k < 60; k++) R *= sectors.reduce((a, s) => a + sectorAngle(s, R), 0) / TAU;
 const RI = R - CW, MID = R - CW / 2;
 
-const items = [];
+const items = [], portals = [];
 {
-  let a = 0;                                                   // walking forward = decreasing angle
-  for (const d of wingData) {
-    const A = wingAngle(d, R);
-    items.push({ kind: 'wing', wing: d.wing, theta: a - WING_SLOT / 2 / R, side: 0 });
-    const a0 = a - WING_SLOT / R, span = A - WING_SLOT / R;
-    for (const [list, r] of [[d.out, R], [d.inn, RI]]) {
-      const free = span * r - list.reduce((s, w) => s + w.ow, 0), gap = free / list.length;
-      let s = gap / 2;
-      for (const w of list) { w.theta = a0 - (s + w.ow / 2) / r; w.r = r; s += w.ow + gap; items.push(w); }
+  let a = 0;
+  for (const s of sectors) {
+    const A = sectorAngle(s, R);
+    portals.push({ theta: a, out: s.out.wing });
+    for (const [d, r] of [[s.out, R], [s.inn, RI]]) {
+      if (!d) continue;
+      const g = d.inner ? -1 : 1, from = d.inner ? a + A : a;        // where this wing begins, and which way it runs
+      d.item = { kind: 'wing', wing: d.wing, theta: from + g * (WING_SLOT / 2 + .3) / r, side: d.inner ? 1 : 0, dir: -g, r };
+      items.push(d.item);
+      const free = A * r - WING_SLOT - CLEAR - d.list.reduce((q, w) => q + w.ow, 0), gap = free / d.list.length;
+      let x = WING_SLOT + gap / 2;
+      for (const w of d.list) { w.theta = from + g * (x + w.ow / 2) / r; w.r = r; x += w.ow + gap; items.push(w); }
     }
-    a -= A;
+    a += A;
   }
+  // the other face of each doorway announces the wing you enter when walking back the other way
+  portals.forEach((p, i) => { const s = sectors[(i - 1 + sectors.length) % sectors.length]; p.back = s.inn ? s.inn.wing : null; });
 }
-// walking order: by position along the hall
-const works = items.filter(i => i.kind === 'work').sort((a, b) => b.theta - a.theta);
+// walking order: wing by wing, each in the order it is listed
+const works = wingData.flatMap(d => d.list);
 works.forEach((w, i) => { w.index = i; w.y = Math.max(2.05, w.oh / 2 + .75); });
 const total = works.length;
 const lamps = items.map(it => it.kind === 'work'
   ? { theta: it.theta, y: it.y + .1, hw: it.ow / 2 + .55, hh: it.oh / 2 + .55, side: it.side }
-  : { theta: it.theta, y: 2.45, hw: 1.6, hh: 1.25, side: 0 });
+  : { theta: it.theta, y: 2.45, hw: 1.6, hh: 1.25, side: it.side });
 const NL = lamps.length;
 const lampI = new Float32Array(NL);
 const lampS = new Float32Array(lamps.map(l => l.side));
 const lampU = lamps.map(l => new THREE.Vector4(l.theta, l.y, l.hw, l.hh));
 items.forEach((it, i) => it.lamp = i);
 
+// for every direction round the ring, the four nearest lamps on each wall: a pixel then checks 4 lamps, not all of them
+const nearTex = (() => {
+  const N = 1024, d = new Float32Array(N * 2 * 4);
+  for (let sd = 0; sd < 2; sd++) for (let i = 0; i < N; i++) {
+    const a = (i + .5) / N * TAU - Math.PI;
+    const near = lamps.map((l, k) => [k, Math.abs(wrap(l.theta - a))]).filter(([k]) => lamps[k].side === sd).sort((p, q) => p[1] - q[1]);
+    for (let k = 0; k < 4; k++) d[(sd * N + i) * 4 + k] = near[k] ? near[k][0] : -1;
+  }
+  const x = new THREE.DataTexture(d, N, 2, THREE.RGBAFormat, THREE.FloatType); x.needsUpdate = true; return x;
+})();
 const shared = {
+  uNear: { value: nearTex },
   uL: { value: lampU }, uI: { value: lampI }, uS: { value: lampS },
   uR: { value: R }, uRI: { value: RI }, uH: { value: H }, uAmb: { value: 0 }, uTime: { value: 0 },
 };
 const LAMP_GLSL = /* glsl */`
   #define NL ${NL}
   #define PI 3.14159265
-  uniform vec4 uL[NL]; uniform float uI[NL]; uniform float uS[NL]; uniform float uR, uRI, uH, uAmb, uTime;
+  uniform sampler2D uNear; uniform vec4 uL[NL]; uniform float uI[NL]; uniform float uS[NL]; uniform float uR, uRI, uH, uAmb, uTime;
+  vec4 nearest(float ang, int wall) { return texelFetch(uNear, ivec2(int(fract((ang + PI) / (2. * PI)) * 1024.), wall), 0); }
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
     return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
@@ -177,22 +197,27 @@ function onWall(obj, theta, r, y, side = 0) {
 /* ───────────────────────── The hall ───────────────────────── */
 // The walls carry a damask in low relief, white on ivory, between the skirting and the brass rail. It lives in a
 // texture so it stays calm at a distance; the repeat is fitted to go round the ring a whole number of times.
-const DAM_H = (3.7 - .18) / 3, DAM_W = DAM_H / 1.5;
+// Above the brass rail: a frieze of laurel swags, a projecting cornice with dentils, then a softly lit cove.
+const Y_RAIL = H - (MOBILE ? 1.32 : 1.72), FR_H = MOBILE ? .44 : .56, Y_FR = Y_RAIL + .09, Y_COR = Y_FR + FR_H + .05;
+const DAM_H = (Y_RAIL - .18) / (MOBILE ? 3 : 4), DAM_W = DAM_H / 1.5;
 const damask = { value: damaskTexture(MOBILE ? 512 : 1024, renderer.capabilities.getMaxAnisotropy()) };
-const WALL_VS = `varying vec3 vW; varying vec2 vD; uniform float uRep;
-  void main(){ vec4 w = modelMatrix * vec4(position,1.); vW = w.xyz; vD = vec2(uv.x * uRep, (w.y - .18) / ${DAM_H.toFixed(5)}); gl_Position = projectionMatrix * viewMatrix * w; }`;
+const frieze = { value: friezeTexture(MOBILE ? 1024 : 2048, renderer.capabilities.getMaxAnisotropy()) };
+const WALL_VS = `varying vec3 vW; varying vec2 vD; varying float vF; uniform float uRep, uRepF;
+  void main(){ vec4 w = modelMatrix * vec4(position,1.); vW = w.xyz; vF = uv.x * uRepF; vD = vec2(uv.x * uRep, (w.y - .18) / ${DAM_H.toFixed(5)}); gl_Position = projectionMatrix * viewMatrix * w; }`;
 function wallMaterial(inner) {
   return new THREE.ShaderMaterial({
     side: inner ? THREE.FrontSide : THREE.BackSide,
-    uniforms: Object.assign({ uDam: damask, uRep: { value: Math.round(TAU * (inner ? RI : R) / DAM_W) } }, shared), vertexShader: WALL_VS,
+    uniforms: Object.assign({ uDam: damask, uRep: { value: Math.round(TAU * (inner ? RI : R) / DAM_W) }, uFri: frieze, uRepF: { value: Math.round(TAU * (inner ? RI : R) / (FR_H * 4)) } }, shared), vertexShader: WALL_VS,
     fragmentShader: LAMP_GLSL + /* glsl */`
-      varying vec3 vW; varying vec2 vD; uniform sampler2D uDam;
+      varying vec3 vW; varying vec2 vD; varying float vF; uniform sampler2D uDam, uFri;
       void main() {
         float ang = atan(vW.x, -vW.z), y = vW.y;
         float rr = ${inner ? 'uRI' : 'uR'};
         float light = 0.;
-        for (int i = 0; i < NL; i++) {
-          float I = uI[i]; if (I < .001 || uS[i] ${inner ? '<' : '>'} .5) continue;
+        vec4 near = nearest(ang, ${inner ? 1 : 0});
+        for (int k = 0; k < 4; k++) {
+          int i = int(near[k]); if (i < 0) continue;
+          float I = uI[i]; if (I < .001) continue;
           vec4 L = uL[i];
           float dx = arcDx(ang, L.x, rr); if (abs(dx) > L.z * 3.5) continue;
           light += I * pool(dx, y - L.y, L);
@@ -200,7 +225,7 @@ function wallMaterial(inner) {
         vec3 alb = vec3(.905, .898, .884);
         float n = noise(vec2(ang * rr * 4., y * 4.)) * .6 + noise(vec2(ang * rr * 29., y * 29.)) * .4;
         alb *= .988 + n * .024;
-        float zone = smoothstep(.2, .23, y) * smoothstep(3.68, 3.65, y);
+        float zone = smoothstep(.2, .23, y) * smoothstep(${(Y_RAIL - .02).toFixed(3)}, ${(Y_RAIL - .05).toFixed(3)}, y);
         float dm = texture2D(uDam, vD).r;
         // the lamps hang above, so the upper edge of the relief catches light and the lower edge falls into shade
         float edge = texture2D(uDam, vD - vec2(0., .0045)).r - texture2D(uDam, vD + vec2(0., .0045)).r;
@@ -210,14 +235,23 @@ function wallMaterial(inner) {
         alb = mix(alb, vec3(.93, .925, .91), sk);
         alb *= 1. - .75 * aaLine(y - .177, .006) - .6 * aaLine(y, .014);
         alb += vec3(.08) * aaLine(y - .165, .003);
-        float rail = aaLine(y - 3.7, .008);
-        vec3 brass = vec3(.62, .46, .24) * (.8 + .4 * step(y, 3.7));
-        alb = mix(alb, brass, rail);
+        // the frieze, its ground a shade warmer than the wall so the white swags stand out
+        float inF = smoothstep(${Y_FR.toFixed(3)}, ${(Y_FR + .008).toFixed(3)}, y) * smoothstep(${(Y_FR + FR_H).toFixed(3)}, ${(Y_FR + FR_H - .008).toFixed(3)}, y);
+        vec2 uf = vec2(${inner ? '-' : ''}vF, (y - ${Y_FR.toFixed(3)}) / ${FR_H.toFixed(3)});
+        vec2 fz = texture2D(uFri, uf).rg;
+        float lift = texture2D(uFri, uf - vec2(0., .014)).r - texture2D(uFri, uf + vec2(0., .014)).r;
+        vec3 ground = vec3(.74, .705, .635), gold = vec3(.80, .58, .27);
+        alb = mix(alb, mix(ground, vec3(.95, .94, .915), smoothstep(.1, .5, fz.r)) + lift * .13, inF);
+        alb = mix(alb, gold * (.85 + lift * .9), inF * smoothstep(.35, .7, fz.g));
+        // gilded fillets under and over it
+        float fil = aaLine(y - ${Y_RAIL.toFixed(3)}, .016) + aaLine(y - ${(Y_FR + FR_H + .02).toFixed(3)}, .012);
+        alb = mix(alb, gold * (1.05 - .35 * step(y, ${Y_RAIL.toFixed(3)})), clamp(fil, 0., 1.));
         alb *= 1. - .5 * aaLine(y - (uH - .02), .02);
         float grad = (.66 + .34 * smoothstep(0., 1.8, y)) * (1. - .28 * smoothstep(2.8, uH - .9, y));
-        float cove = smoothstep(uH - 1.6, uH - .05, y);
+        float cove = smoothstep(uH - 1.6, uH - .05, y) * .5;
+        float glow = step(${(Y_COR + .3).toFixed(3)}, y) * exp(-(y - ${(Y_COR + .3).toFixed(3)}) * 2.6);           // light hidden behind the cornice
         float ao = mix(.6, 1., smoothstep(0., .45, y));
-        vec3 col = alb * (vec3(.97, .975, 1.) * uAmb * (grad + cove * .55) + vec3(1., .86, .7) * light * .6) * ao;
+        vec3 col = alb * (vec3(.97, .975, 1.) * uAmb * (grad + cove * .55) + vec3(1., .84, .62) * uAmb * glow * .5 + vec3(1., .86, .7) * light * .6) * ao;
         gl_FragColor = vec4(col, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -230,20 +264,65 @@ function wallMaterial(inner) {
   scene.add(new THREE.Mesh(outer, wallMaterial(false)), new THREE.Mesh(inner, wallMaterial(true)));
 }
 
-// ceiling: dark bronze surround with a glowing laylight down the middle of the hall
+// the cornice: a moulding that really projects, turned round both walls, with dentils and two gilded beads
+{
+  const prof = [[0, 0, 0], [.035, 0, 0], [.05, .012, 1], [.05, .03, 1], [.035, .04, 0], [.045, .05, 0], [.045, .135, 2], [.1, .14, 0], [.125, .16, 0], [.15, .185, 0], [.19, .2, 0],
+    [.27, .205, 0], [.27, .262, 0], [.285, .268, 1], [.29, .28, 1], [.285, .29, 1], [.31, .31, 0], [.335, .335, 0], [.34, .36, 0], [0, .37, 0]];
+  const k = MOBILE ? .8 : 1, N = MOBILE ? 240 : 420;
+  for (const inner of [false, true]) {
+    const pos = [], nor = [], kind = [], idx = [], rr = inner ? RI : R, sg = inner ? 1 : -1;
+    prof.slice(0, -1).forEach(([p0, y0], j) => {                    // a flat-shaded band between each pair of points
+      const [p1, y1, kd] = prof[j + 1], l = Math.hypot(p1 - p0, y1 - y0) || 1, nr = sg * (y1 - y0) / l, ny = -(p1 - p0) / l, b = pos.length / 3;
+      for (let i = 0; i <= N; i++) { const a = i / N * TAU - Math.PI;
+        for (const [p, y] of [[p0, y0], [p1, y1]]) { const v = P(a, rr + sg * p * k, Y_COR + y * k); pos.push(v.x, v.y, v.z); nor.push(nr, ny); kind.push(Math.min(prof[j][2], kd) === kd ? kd : 0); }
+        if (i < N) { const q = b + i * 2; idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); } }
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('nrm', new THREE.Float32BufferAttribute(nor, 2)); g.setAttribute('kind', new THREE.Float32BufferAttribute(kind, 1));
+    g.setIndex(idx);
+    scene.add(new THREE.Mesh(g, new THREE.ShaderMaterial({
+      side: THREE.DoubleSide, uniforms: { uAmb: shared.uAmb, uSg: { value: sg } },
+      vertexShader: `attribute vec2 nrm; attribute float kind; varying vec2 vN; varying float vK; varying vec3 vW;
+        void main(){ vN = nrm; vK = kind; vW = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`,
+      fragmentShader: `uniform float uAmb, uSg; varying vec2 vN; varying float vK; varying vec3 vW;
+        void main(){
+          float arc = atan(vW.x, -vW.z) * ${rr.toFixed(3)};
+          float lit = .66 + .3 * (vN.x * uSg) + .22 * vN.y;             // faces turned to the hall and up are lighter
+          vec3 col = vec3(.93, .915, .885) * lit;
+          if (vK > 1.5) {                                                // dentils, melting to their average far away
+            float u = arc / ${(TAU * rr / Math.round(TAU * rr / .115)).toFixed(5)}, w = fwidth(u) + 1e-4, f = abs(fract(u) - .5);
+            float gap = mix(smoothstep(.31 - w, .31 + w, f), .38, clamp(w * 2.2 - .3, 0., 1.));
+            col *= 1. - .62 * gap;
+          } else if (vK > .5) col = mix(vec3(.34, .2, .06), vec3(1., .78, .42), clamp(lit * 1.25 - .25, 0., 1.));
+          gl_FragColor = vec4(col * uAmb * 1.05, 1.);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    })));
+  }
+}
+
+// ceiling: ivory coffers with gilded roses either side of a glowing laylight
 {
   const geo = new THREE.RingGeometry(RI, R, 480, 8);
   geo.rotateX(Math.PI / 2); geo.translate(0, H, 0);
   const mat = new THREE.ShaderMaterial({
-    side: THREE.DoubleSide, uniforms: shared, vertexShader: WORLD_VS,
+    side: THREE.DoubleSide, uniforms: Object.assign({ uCof: { value: cofferTexture(MOBILE ? 256 : 512, renderer.capabilities.getMaxAnisotropy()) } }, shared), vertexShader: WORLD_VS,
     fragmentShader: LAMP_GLSL + /* glsl */`
-      varying vec3 vW;
+      varying vec3 vW; uniform sampler2D uCof;
       void main() {
         float r = length(vW.xz), ang = atan(vW.x, -vW.z), arc = ang * r;
         float l0 = uRI + 2.55, l1 = uR - 2.55;
-        vec3 col = vec3(.03, .028, .026) * (1. + uAmb * 2.2);
-        col += vec3(1., .93, .82) * uAmb * (exp(-pow((uR - r) / .35, 2.)) + exp(-pow((r - uRI) / .35, 2.))) * .45;
-        col *= 1. - .6 * (aaLine(r - (l0 - .22), .04) + aaLine(r - (l1 + .22), .04));
+        // two rows of coffers on each side; e runs from the wall (0) to the laylight (1)
+        float d = min(uR - r, r - uRI), e = (d - .42) / 1.86, side = step(uR - 3.7, r);
+        float ring = side > .5 ? uR - 1.35 : uRI + 1.35, n = floor(6.2831853 * ring / .93 + .5);
+        vec3 ivory = vec3(.86, .845, .81);
+        float in2 = step(0., e) * step(e, 1.);
+        vec2 cu = vec2(ang / 6.2831853 * n, e * 2.);
+        vec2 cf = textureGrad(uCof, cu, vec2(dFdx(arc) * n / (6.2831853 * r), dFdx(e) * 2.), vec2(dFdy(arc) * n / (6.2831853 * r), dFdy(e) * 2.)).rg;
+        vec3 col = mix(ivory * .8, mix(ivory * cf.r, vec3(.78, .56, .26), smoothstep(.25, .6, cf.g)), in2);
+        col = mix(col, vec3(.8, .58, .27), clamp(aaLine(e, .009) + aaLine(e - 1., .009) + aaLine(d - 2.44, .02), 0., 1.));
+        col *= uAmb * (.44 + .3 * smoothstep(.9, 0., d) + .2 * smoothstep(1.4, 2.5, d));
         if (r > l0 && r < l1) {
           float u = (r - l0) / (l1 - l0);
           float cell = mod(arc, 1.35) - .675;
@@ -251,7 +330,7 @@ function wallMaterial(inner) {
           float frame = 1. - smoothstep(.03, .07, min(r - l0, l1 - r));
           float diff = .9 + .1 * fbm(vec2(arc, r) * .6) - .1 * pow(abs(u - .5) * 2., 2.);
           vec3 glass = vec3(1., .975, .93) * uAmb * 1.12 * diff;
-          col = mix(glass, vec3(.05, .045, .04) * (1. + uAmb), clamp(mull + frame, 0., 1.));
+          col = mix(glass, vec3(.42, .3, .14) * uAmb, clamp(mull + frame, 0., 1.));
         }
         gl_FragColor = vec4(col, 1.);
         #include <tonemapping_fragment>
@@ -288,11 +367,15 @@ let floor;
         refl /= 9.;
         float r = length(vW.xz), ang = atan(vW.x, -vW.z), dw = uR - r, di = r - uRI;
         float spill = 0.;
-        for (int i = 0; i < NL; i++) { float I = uI[i]; if (I < .001) continue;
-          bool inn = uS[i] > .5;
-          float dx = arcDx(ang, uL[i].x, inn ? uRI : uR); if (abs(dx) > uL[i].z * 3.) continue;
-          float dd = inn ? di : dw;
-          spill += I * exp(-dx * dx / (uL[i].z * uL[i].z * 1.3) - dd * dd / 3.); }
+        for (int wall = 0; wall < 2; wall++) {
+          vec4 near = nearest(ang, wall);
+          for (int k = 0; k < 4; k++) {
+            int i = int(near[k]); if (i < 0) continue;
+            float I = uI[i]; if (I < .001) continue;
+            float dx = arcDx(ang, uL[i].x, wall == 1 ? uRI : uR), dd = wall == 1 ? di : dw;
+            spill += I * exp(-dx * dx / (uL[i].z * uL[i].z * 1.3) - dd * dd / 3.);
+          }
+        }
         float band = .5, arc = ang * (uR - 3.7);
         float fa = fwidth(arc) + fwidth(r);
         float detail = clamp(1. - fa * 5., 0., 1.);            // fade fine detail with distance so it never shimmers
@@ -326,7 +409,7 @@ let floor;
       }`,
   };
   floor = new Reflector(new THREE.RingGeometry(RI, R, 480, 6), {
-    shader, clipBias: .003,
+    shader, clipBias: .003, multisample: 0,
     textureWidth: Math.round(innerWidth * DPR * REFL), textureHeight: Math.round(innerHeight * DPR * REFL),
   });
   floor.rotateX(-Math.PI / 2);
@@ -340,7 +423,7 @@ const fixtures = [];
   const trackY = H - .3, trackR = [R - 2.1, RI + 2.1];
   const metal = new THREE.MeshStandardMaterial({ color: 0x0e0e11, metalness: .6, roughness: .4 });
   for (const tr of trackR) {
-    const t = new THREE.Mesh(new THREE.TorusGeometry(tr, .025, 8, 480), metal);
+    const t = new THREE.Mesh(new THREE.TorusGeometry(tr, .025, 5, 240), metal);
     t.rotateX(Math.PI / 2); t.position.y = trackY; scene.add(t);
   }
   const can = new THREE.CylinderGeometry(.075, .06, .24, 20); can.rotateX(Math.PI / 2);
@@ -406,12 +489,15 @@ let dust;
         float t = uTime * (.08 + seed * .06);
         p += vec3(sin(t + seed * 40.) * .5, sin(t * .7 + seed * 17.) * .35, cos(t * .9 + seed * 29.) * .5);
         float ang = atan(p.x, -p.z), r = length(p.xz), b = 0.;
-        for (int i = 0; i < NL; i++) { float I = uI[i]; if (I < .001) continue;
-          bool inn = uS[i] > .5;
-          float dw = inn ? r - uRI : uR - r;
-          float dx = arcDx(ang, uL[i].x, inn ? uRI : uR);
-          float across = dx / (uL[i].z * (.35 + dw * .12));
-          b += I * exp(-across * across * 2.) * smoothstep(3.6, .4, dw) * smoothstep(-1.2, 1.2, p.y - uL[i].y + dw * .9); }
+        for (int wall = 0; wall < 2; wall++) {
+          vec4 near = nearest(ang, wall); float dw = wall == 1 ? r - uRI : uR - r;
+          for (int k = 0; k < 4; k++) {
+            int i = int(near[k]); if (i < 0) continue;
+            float I = uI[i]; if (I < .001) continue;
+            float across = arcDx(ang, uL[i].x, wall == 1 ? uRI : uR) / (uL[i].z * (.35 + dw * .12));
+            b += I * exp(-across * across * 2.) * smoothstep(3.6, .4, dw) * smoothstep(-1.2, 1.2, p.y - uL[i].y + dw * .9);
+          }
+        }
         vB = clamp(b, 0., 1.) * (.4 + .3 * sin(uTime * 1.3 + seed * 60.)) * (1. - uAmb * .7);
         vec4 mv = modelViewMatrix * vec4(p, 1.);
         gl_PointSize = (2. + seed * 4.) * uPx * (6. / -mv.z);
@@ -428,11 +514,11 @@ let dust;
   const brass = new THREE.MeshStandardMaterial({ color: 0xc9a259, metalness: 1, roughness: .24 });
   const velvet = new THREE.MeshStandardMaterial({ color: 0x7a0f1c, roughness: .82, metalness: 0, envMapIntensity: .5 });
   const post = mergeGeometries([
-    new THREE.CylinderGeometry(.02, .024, .9, 18).translate(0, .46, 0),
-    new THREE.CylinderGeometry(.13, .15, .03, 32).translate(0, .015, 0),
-    new THREE.CylinderGeometry(.06, .13, .03, 32).translate(0, .045, 0),
-    new THREE.SphereGeometry(.042, 20, 14).translate(0, .93, 0),
-    new THREE.TorusGeometry(.03, .008, 8, 20).rotateX(Math.PI / 2).translate(0, .86, 0),
+    new THREE.CylinderGeometry(.02, .024, .9, 10, 1, true).translate(0, .46, 0),
+    new THREE.CylinderGeometry(.13, .15, .03, 20, 1, true).translate(0, .015, 0),
+    new THREE.CylinderGeometry(.05, .13, .03, 20, 1, true).translate(0, .045, 0),
+    new THREE.SphereGeometry(.042, 14, 9).translate(0, .93, 0),
+    new THREE.TorusGeometry(.03, .008, 5, 12).rotateX(Math.PI / 2).translate(0, .86, 0),
   ]);
   const ropes = [];
   const posts = [];
@@ -445,7 +531,7 @@ let dust;
         const t = k / 20, a = a0 + (a1 - a0) * t;
         pts.push(P(a, rr, .86 - .22 * 4 * t * (1 - t)));
       }
-      ropes.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 36, .019, 8));
+      ropes.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 18, .019, 6));
     }
   }
   const im = new THREE.InstancedMesh(post, brass, posts.length);
@@ -457,7 +543,7 @@ let dust;
 // a classical doorway at the entrance to every wing, its name in gilded letters on the lintel
 const portalTexts = [];
 function drawInscription(pt) {
-  const x = pt.c.getContext('2d'), W = pt.c.width, Hc = pt.c.height;
+  const x = pt.c.getContext('2d', { willReadFrequently: true }), W = pt.c.width, Hc = pt.c.height;
   x.clearRect(0, 0, W, Hc);
   x.textAlign = 'center'; x.textBaseline = 'middle';
   let size = 132;
@@ -476,8 +562,8 @@ function drawInscription(pt) {
   const hP = MOBILE ? 3.3 : 3.75, pw = .82, pd = .6;
   const fluteM = new THREE.MeshStandardMaterial({ color: 0xd9d3c7, roughness: .9 });
   const fluteG = new THREE.BoxGeometry(.035, hP - 1.1, .01);
-  for (const it of items.filter(i => i.kind === 'wing')) {
-    const th = it.theta + (WING_SLOT / 2 - .55) / R;
+  for (const po of portals) {
+    const th = po.theta;
     const g = new THREE.Group();
     g.position.copy(P(th, MID)); g.rotation.y = Math.PI - th;           // local z points out to the outer wall
     for (const z of [CW / 2 - pd / 2, -(CW / 2 - pd / 2)]) {
@@ -494,14 +580,15 @@ function drawInscription(pt) {
     const beam = new THREE.Mesh(new THREE.BoxGeometry(pw, 1.0, CW), stone); beam.position.y = hP + .5; g.add(beam);
     const archi = new THREE.Mesh(new THREE.BoxGeometry(pw + .06, .07, CW), trim); archi.position.y = hP + .035; g.add(archi);
     const cornice = new THREE.Mesh(new THREE.BoxGeometry(pw + .22, .14, CW), trim); cornice.position.y = hP + 1.07; g.add(cornice);
-    // the inscription, in gilded capitals on both faces of the lintel
-    const c = document.createElement('canvas'); c.width = 2048; c.height = 220;
-    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-    const m = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false });
-    const pt = { m, c, tex, label: `${it.wing.no}  ·  ${it.wing.name.toUpperCase()}` };
-    drawInscription(pt);
-    portalTexts.push(pt);
-    for (const sgn of [1, -1]) {
+    // the inscription in gilded capitals: each face names the wing you are about to enter
+    for (const [sgn, wing] of [[1, po.out], [-1, po.back]]) {
+      if (!wing) continue;
+      const c = document.createElement('canvas'); c.width = 2048; c.height = 220;
+      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      const m = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false });
+      const pt = { m, c, tex, label: `${wing.no}  ·  ${wing.name.toUpperCase()}` };
+      drawInscription(pt);
+      portalTexts.push(pt);
       const pl = new THREE.Mesh(new THREE.PlaneGeometry(CW * .9, CW * .9 * 220 / 2048), m);
       pl.position.set(sgn * (pw / 2 + .006), hP + .5, 0); pl.rotation.y = sgn * Math.PI / 2;
       g.add(pl);
@@ -551,7 +638,7 @@ const maxAniso = renderer.capabilities.getMaxAnisotropy();
 const paintMeshes = [];
 const shadowTex = (() => {
   const N = 128, c = document.createElement('canvas'); c.width = c.height = N;
-  const x = c.getContext('2d'), d = x.createImageData(N, N);
+  const x = c.getContext('2d', { willReadFrequently: true }), d = x.createImageData(N, N);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const u = Math.abs(i / (N - 1) * 2 - 1), v = Math.abs(j / (N - 1) * 2 - 1);
     const q = Math.hypot(Math.max(u - .55, 0), Math.max(v - .55, 0)) / .45;
@@ -568,8 +655,8 @@ const paintFS = /* glsl */`
     vec3 c = mix(vec3(.05), texture2D(map, uCrop.xy + vUv * uCrop.zw, -.5).rgb, uReady);
     c = pow(c, vec3(.86)) * .97;                                     // open the shadows, which the final grade would otherwise swallow
     // round-topped paintings: the scan's blank corners become dark gilded spandrels
-    vec2 q = vec2((vUv.x - .5) / .5, max(0., vUv.y - .53) / .47);
-    c = mix(c, vec3(.17, .115, .045) * (.8 + .3 * vUv.y), uArch * smoothstep(.968, .982, length(q)));
+    vec2 q = vec2((vUv.x - .5) / .5, max(0., vUv.y - 1. + uArch) / max(uArch, .01));
+    c = mix(c, vec3(.17, .115, .045) * (.8 + .3 * vUv.y), step(.01, uArch) * smoothstep(.968, .982, length(q)));
     float g = mix(.84, 1.03, smoothstep(0., 1., vUv.y));
     float e = smoothstep(0., .035, vUv.x) * smoothstep(1., .965, vUv.x) * smoothstep(0., .03, vUv.y) * smoothstep(1., .97, vUv.y);
     float light = .02 + uAmb * .3 + uLamp * g * .78 * mix(.72, 1., e) + uHover * .06;
@@ -585,8 +672,8 @@ const nearSet = new Set(works.filter(w => Math.abs(wrap(w.theta - items[0].theta
 let nearLoaded = 0;
 function onLoaded(w) { if (nearSet.has(w)) loadProgress(++nearLoaded / nearSet.size); }
 // Graphics memory is budgeted: sharp versions exist only for the paintings nearest to you (8 on a phone,
-// 22 on a computer); the rest fall back to their light 500px image, so no device runs out of memory.
-const HI_MAX = MOBILE ? 8 : 22, HI_W = MOBILE ? 960 : 1280, FOCUS_W = MOBILE ? 1280 : 1920, HI_PAR = MOBILE ? 2 : 3;
+// 16 on a computer); the rest fall back to their light 500px image, so no device runs out of memory.
+const HI_MAX = MOBILE ? 8 : 16, HI_W = MOBILE ? 960 : 1280, FOCUS_W = MOBILE ? 1280 : 1920, HI_PAR = MOBILE ? 2 : 3;
 let hiBusy = 0;
 const finest = [];                                                 // the last few paintings seen up close, at full sharpness
 function showTex(w, tex) {
@@ -644,7 +731,7 @@ for (const w of works) {
   }
 
   const mat = new THREE.ShaderMaterial({
-    uniforms: { map: { value: null }, uLamp: { value: 0 }, uHover: { value: 0 }, uReady: { value: 0 }, uAmb: shared.uAmb, uArch: { value: work.arch ? 1 : 0 }, uCrop: { value: cropOf(work) } },
+    uniforms: { map: { value: null }, uLamp: { value: 0 }, uHover: { value: 0 }, uReady: { value: 0 }, uAmb: shared.uAmb, uArch: { value: work.arch || 0 }, uCrop: { value: cropOf(work) } },
     vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }`,
     fragmentShader: paintFS,
   });
@@ -669,7 +756,7 @@ for (const w of works) {
 
 function placeholder(work) {
   const c = document.createElement('canvas'); c.width = 512; c.height = 512;
-  const x = c.getContext('2d');
+  const x = c.getContext('2d', { willReadFrequently: true });
   x.fillStyle = '#2a2620'; x.fillRect(0, 0, 512, 512);
   x.fillStyle = '#d8cfbf'; x.textAlign = 'center';
   x.font = 'italic 40px "Cormorant Garamond", Georgia, serif'; x.fillText(work.title.slice(0, 26), 256, 250);
@@ -693,25 +780,25 @@ async function drawWallText() {
   for (const w of works) {
     const { work } = w;
     // a black plaque with ivory lettering and a hairline of brass, readable on the white wall
-    const c = document.createElement('canvas'); c.width = 1024; c.height = 600;
-    const x = c.getContext('2d');
-    const g2 = x.createLinearGradient(0, 0, 0, 600); g2.addColorStop(0, '#1b1916'); g2.addColorStop(1, '#0d0c0b');
-    x.fillStyle = g2; x.fillRect(0, 0, 1024, 600);
-    x.strokeStyle = 'rgba(201,164,92,.75)'; x.lineWidth = 4; x.strokeRect(18, 18, 988, 564);
+    const c = document.createElement('canvas'); c.width = 640; c.height = 375;
+    const x = c.getContext('2d', { willReadFrequently: true });
+    const g2 = x.createLinearGradient(0, 0, 0, 375); g2.addColorStop(0, '#1b1916'); g2.addColorStop(1, '#0d0c0b');
+    x.fillStyle = g2; x.fillRect(0, 0, 640, 375);
+    x.strokeStyle = 'rgba(201,164,92,.75)'; x.lineWidth = 3; x.strokeRect(12, 12, 616, 351);
     x.fillStyle = '#f3ede2';
-    x.font = 'italic 500 74px "Cormorant Garamond", Georgia, serif';
-    let yy = 128;
-    for (const l of wrapText(x, work.title, 880).slice(0, 2)) { x.fillText(l, 64, yy); yy += 76; }
-    x.fillStyle = '#d8b36a'; x.font = '500 50px "Cormorant Garamond", Georgia, serif';
-    x.fillText(work.artist, 64, yy + 12); yy += 78;
-    x.font = '400 31px Inter, sans-serif'; x.fillStyle = 'rgba(243,237,226,.78)';
-    x.fillText(work.year, 64, yy + 14); yy += 46;
-    for (const l of wrapText(x, work.medium, 880).slice(0, 2)) { x.fillText(l, 64, yy + 14); yy += 42; }
-    x.fillStyle = 'rgba(243,237,226,.45)'; x.font = '500 26px Inter, sans-serif';
-    x.fillText(`${w.wing.no}  ·  ${w.index + 1} / ${total}`, 64, 548);
+    x.font = 'italic 500 62px "Cormorant Garamond", Georgia, serif';
+    const lines = wrapText(x, work.title, 556).slice(0, 2);
+    let yy = lines.length > 1 ? 92 : 118;
+    for (const l of lines) { x.fillText(l, 42, yy); yy += 60; }
+    x.fillStyle = '#d8b36a'; x.font = '500 44px "Cormorant Garamond", Georgia, serif';
+    x.fillText(work.artist, 42, yy + 12, 556); yy += 62;
+    x.font = '400 31px Inter, sans-serif'; x.fillStyle = 'rgba(243,237,226,.8)';
+    x.fillText(work.year, 42, yy + 12);
+    x.fillStyle = 'rgba(243,237,226,.5)'; x.font = '500 23px Inter, sans-serif';
+    x.fillText(`${w.wing.no}  ·  ${w.index + 1} / ${total}`, 42, 334);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso;
     const m = new THREE.MeshBasicMaterial({ map: t });
-    const lw = .44, lh = lw * 600 / 1024;
+    const lw = .44, lh = lw * 375 / 640;
     const dir = w.side ? -1 : 1;                                  // always to the viewer's right
     const a = w.theta + dir * (w.ow / 2 + .28 + lw / 2) / w.r;
     const lr = w.side ? w.r + .015 : w.r - .015;
@@ -721,7 +808,7 @@ async function drawWallText() {
   for (const it of items.filter(i => i.kind === 'wing')) {
     const { wing } = it;
     const c = document.createElement('canvas'); c.width = 1600; c.height = 1000;
-    const x = c.getContext('2d');
+    const x = c.getContext('2d', { willReadFrequently: true });
     x.textAlign = 'center';
     x.fillStyle = '#8a6526'; x.font = 'italic 400 250px "Cormorant Garamond", Georgia, serif';
     x.fillText(wing.no, 800, 290);
@@ -735,7 +822,7 @@ async function drawWallText() {
     for (const l of wrapText(x, wing.blurb, 980)) { x.fillText(l, 800, yy); yy += 66; }
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso;
     const m = new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false });
-    const mesh = onWall(new THREE.Mesh(bend(new THREE.PlaneGeometry(3.2, 2, 24, 1), R - .015), m), it.theta, R - .015, 2.45);
+    const mesh = onWall(new THREE.Mesh(bend(new THREE.PlaneGeometry(3.2, 2, 24, 1), it.r + (it.side ? .015 : -.015), !!it.side), m), it.theta, it.r + (it.side ? .015 : -.015), 2.45, it.side);
     mesh.renderOrder = 2;
     scene.add(mesh);
     textMats.push({ m, lamp: it.lamp, label: false });
@@ -749,35 +836,56 @@ const hemi = new THREE.HemisphereLight(0xf2f2f5, 0x26221e, 0);
 scene.add(hemi);
 
 /* ───────────────────────── Post ───────────────────────── */
-// render with 4x MSAA so edges and thin lines stay clean while you walk
-const rt = new THREE.WebGLRenderTarget(innerWidth * DPR, innerHeight * DPR, { type: THREE.HalfFloatType, samples: MOBILE ? 2 : 4 });
-const composer = new EffectComposer(renderer, rt);
-composer.setPixelRatio(DPR);
-composer.setSize(innerWidth, innerHeight);
-composer.addPass(new RenderPass(scene, camera));
-// any stray NaN/inf pixel would be smeared into a coloured blotch by the bloom: catch them here
-composer.addPass(new ShaderPass({
-  uniforms: { tDiffuse: { value: null } },
-  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }`,
-  fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
-    void main(){ vec4 c = texture2D(tDiffuse, vUv);
-      if (any(isnan(c)) || any(isinf(c))) c = vec4(0., 0., 0., 1.);
-      gl_FragColor = vec4(clamp(c.rgb, 0., 12.), 1.); }`,
-}));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), .16, .5, .95);
-composer.addPass(bloom);
-composer.addPass(new OutputPass());
-const finish = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uAspect: { value: innerWidth / innerHeight }, uFade: { value: 0 } },
-  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }`,
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uAspect, uFade; varying vec2 vUv;
-    void main(){ vec4 c = texture2D(tDiffuse, vUv); vec2 d = (vUv - .5) * vec2(uAspect, 1.) / max(uAspect, 1.);
-      float v = smoothstep(1.1, .3, length(d * 1.25)); c.rgb *= mix(.76, 1., v);
-      vec3 s = c.rgb * c.rgb * (3. - 2. * c.rgb);
-      c.rgb = mix(c.rgb, s, .28) * vec3(1.015, 1., .975);
-      gl_FragColor = vec4(clamp(c.rgb, 0., 1.) * (1. - uFade), 1.); }`,
-});
-composer.addPass(finish);
+// The hall is drawn once into a multisampled buffer (a compact float format, half the memory of the usual one).
+// A quarter-size copy is blurred for a faint glow, and one last pass does everything else: glow, tone, grade, fade.
+const SMOOTH = 2;
+const sceneRT = new THREE.WebGLRenderTarget(4, 4, { format: THREE.RGBFormat, type: THREE.HalfFloatType, internalFormat: 'R11F_G11F_B10F', samples: SMOOTH });
+const glowA = new THREE.WebGLRenderTarget(4, 4, { format: THREE.RGBFormat, type: THREE.HalfFloatType, internalFormat: 'R11F_G11F_B10F', depthBuffer: false }), glowB = glowA.clone();
+const QUAD_VS = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
+const pass = (uniforms, fragmentShader) => new FullScreenQuad(new THREE.ShaderMaterial({ uniforms, vertexShader: QUAD_VS, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false }));
+const bright = pass({ tMap: { value: sceneRT.texture }, uPx: { value: new THREE.Vector2() } }, `uniform sampler2D tMap; uniform vec2 uPx; varying vec2 vUv;
+  vec3 g(vec2 o){ vec3 c = texture2D(tMap, vUv + o * uPx).rgb; if (any(isnan(c)) || any(isinf(c))) c = vec3(0.); c = min(c, 6.); return c * smoothstep(.9, 1.15, max(c.r, max(c.g, c.b))); }
+  void main(){ gl_FragColor = vec4((g(vec2(-1., -1.)) + g(vec2(1., -1.)) + g(vec2(-1., 1.)) + g(vec2(1., 1.))) * .25, 1.); }`);
+const blur = pass({ tMap: { value: null }, uDir: { value: new THREE.Vector2() } }, `uniform sampler2D tMap; uniform vec2 uDir; varying vec2 vUv;
+  void main(){ vec3 c = texture2D(tMap, vUv).rgb * .1964; 
+    c += (texture2D(tMap, vUv + uDir * 1.41).rgb + texture2D(tMap, vUv - uDir * 1.41).rgb) * .2969;
+    c += (texture2D(tMap, vUv + uDir * 3.29).rgb + texture2D(tMap, vUv - uDir * 3.29).rgb) * .0945;
+    c += (texture2D(tMap, vUv + uDir * 5.18).rgb + texture2D(tMap, vUv - uDir * 5.18).rgb) * .0104;
+    gl_FragColor = vec4(c, 1.); }`);
+const finish = pass({ tMap: { value: sceneRT.texture }, tGlow: { value: glowA.texture }, uGlow: { value: .16 }, uAspect: { value: 1 }, uFade: { value: 0 } }, `
+  uniform sampler2D tMap, tGlow; uniform float uGlow, uAspect, uFade; varying vec2 vUv;
+  vec3 neutral(vec3 c) {                                          // Khronos PBR Neutral: keeps the colours of the paintings true
+    float x = min(c.r, min(c.g, c.b)); c -= x < .08 ? x - 6.25 * x * x : .04;
+    float p = max(c.r, max(c.g, c.b)); if (p < .76) return c;
+    float n = 1. - .0576 / (p + .24 - .76); c *= n / p; return mix(vec3(n), c, 1. / (.15 * (p - n) + 1.)); }
+  void main(){
+    vec3 c = texture2D(tMap, vUv).rgb; if (any(isnan(c)) || any(isinf(c))) c = vec3(0.);
+    c = neutral(clamp(c, 0., 12.) + texture2D(tGlow, vUv).rgb * uGlow);
+    c = mix(c * 12.92, 1.055 * pow(max(c, vec3(.0031308)), vec3(1. / 2.4)) - .055, step(.0031308, c));
+    vec2 d = (vUv - .5) * vec2(uAspect, 1.) / max(uAspect, 1.);
+    c *= mix(.76, 1., smoothstep(1.1, .3, length(d * 1.25)));
+    c = mix(c, c * c * (3. - 2. * c), .28) * vec3(1.015, 1., .975);
+    gl_FragColor = vec4(clamp(c, 0., 1.) * (1. - uFade), 1.); }`);
+finish.uniforms = finish.material.uniforms;
+function sizeScene() {
+  const p = renderer.getPixelRatio(), w = Math.floor(innerWidth * p), h = Math.floor(innerHeight * p);
+  sceneRT.setSize(w, h); glowA.setSize(w >> 2, h >> 2); glowB.setSize(w >> 2, h >> 2);
+  bright.material.uniforms.uPx.value.set(1 / w, 1 / h);
+  finish.uniforms.uAspect.value = innerWidth / innerHeight;
+}
+sizeScene();
+function render() {
+  renderer.setRenderTarget(sceneRT); renderer.clear(); renderer.render(scene, camera);
+  if (finish.uniforms.uGlow.value) {
+    renderer.setRenderTarget(glowA); bright.render(renderer);
+    const u = blur.material.uniforms;
+    for (const k of [1, 2.2]) {
+      u.tMap.value = glowA.texture; u.uDir.value.set(k / glowA.width, 0); renderer.setRenderTarget(glowB); blur.render(renderer);
+      u.tMap.value = glowB.texture; u.uDir.value.set(0, k / glowA.height); renderer.setRenderTarget(glowA); blur.render(renderer);
+    }
+  }
+  renderer.setRenderTarget(null); finish.render(renderer);
+}
 
 /* ───────────────────────── State ───────────────────────── */
 const sound = new Sound();
@@ -785,7 +893,8 @@ let mode = 'intro';
 let t = 0;
 const ign = new Array(NL).fill(null);
 let yaw = items[0].theta, yawTarget = yaw;
-let lookSide = 1;
+let hd = items[0].dir;                               // which way you are walking: -1 out along the outer wall, 1 back along the inner
+let lookSide = items[0].side ? -1 : 1;
 let focusW = null, hoverW = null;
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 const wantPos = new THREE.Vector3(), wantLook = new THREE.Vector3();
@@ -801,7 +910,7 @@ const portrait = () => innerWidth < innerHeight;
 // the phone camera, in metres: distance from the wall, steps back, aim ahead, eye and aim heights, lens
 const MPOSE = { d: 5.5, b: 7.4, a: 1.0, eye: 1.6, ly: 1.9, fov: 62, wb: 2.2, wd: .35, wa: .4 };
 let frameW = 1.5;                                   // width of the painting in view, eased, so wide works get more room
-if (/[?&]tune\b/.test(location.search)) { window.MPOSE = MPOSE; setTimeout(() => { window.Q = Q; }); }
+if (/[?&]tune\b/.test(location.search)) { window.MPOSE = MPOSE; setTimeout(() => { window.Q = Q; window.G = { renderer, render, works, items, R, RI, step, focus, get yaw() { return yaw; }, camera, sceneRT, scene, floor, finish, glowA, dust, setPixels, beams, QSTEPS }; }); }
 // the resting lens; in close-up it may widen so a large painting fits a narrow screen
 const baseFov = () => portrait() ? MPOSE.fov : innerWidth < 900 ? 66 : 60;
 let fovTarget = baseFov();
@@ -813,18 +922,18 @@ camera.fov = fovTarget;
 function walkPose(y, pos, look, lift = 0, side = 1) {
   if (portrait()) {
     // A narrow screen cannot hold the hall, so frame it like a film: stand across from the wall of art,
-    // a few steps back, and look along it at three-quarters. The current painting sits just right of
-    // centre, the next ones recede to the left and the wall curves away like a ribbon.
+    // a few steps back, and look along it at three-quarters. The current painting sits just left of
+    // centre, the next ones recede to the right and the wall curves away like a ribbon.
     const s = side < 0 ? -1 : 1, wall = s > 0 ? R : RI;
     const extra = Math.max(0, frameW - 1.5);
     const d = Math.min(CW - 1.1, MPOSE.d + extra * MPOSE.wd);
-    pos.copy(P(y + (MPOSE.b + extra * MPOSE.wb) / wall, wall - s * d, MPOSE.eye + lift));
-    look.copy(P(y - (MPOSE.a - extra * MPOSE.wa) / wall, wall - s * .3, MPOSE.ly));
+    pos.copy(P(y + hd * (MPOSE.b + extra * MPOSE.wb) / wall, wall - s * d, MPOSE.eye + lift));
+    look.copy(P(y - hd * (MPOSE.a - extra * MPOSE.wa) / wall, wall - s * .3, MPOSE.ly));
     return;
   }
   const back = 4.6 / MID, ahead = 4.5 / MID;
-  pos.copy(P(y + back, MID - side * .55, EYE + lift));
-  look.copy(P(y - ahead, MID + side * 1.9, 1.85));
+  pos.copy(P(y + hd * back, MID - side * .55, EYE + lift));
+  look.copy(P(y - hd * ahead, MID + side * 1.9, 1.85));
 }
 // on portrait screens the scene is lifted so the art sits between the header and the controls
 function viewShift() {
@@ -832,7 +941,7 @@ function viewShift() {
   if (portrait()) return { x: 0, y: Math.round(clamp(innerHeight * .2, 110, 230)) };
   return { x: 0, y: 0 };
 }
-walkPose(yaw + .16, camPos, camLook);
+walkPose(yaw + hd * .16, camPos, camLook);
 cp = polar(camPos); cl = polar(camLook);
 
 function lampLevel(i) {
@@ -846,22 +955,23 @@ function ignite(i, delay = 0, quiet = false) {
   if (ign[i] !== null) return;
   ign[i] = t + delay;
   if (!quiet) {
-    const ahead = -wrap(lamps[i].theta - yaw) * MID;
-    sound.clunk(delay, lamps[i].side ? -.5 : .5, clamp(1.2 - Math.abs(ahead) / 40, .15, 1));
+    const ahead = -hd * wrap(lamps[i].theta - yaw) * MID;
+    sound.clunk(delay, (lamps[i].side ? -.5 : .5) * hd, clamp(1.2 - Math.abs(ahead) / 40, .15, 1));
   }
 }
 // the painting you are looking at: nearest, but anything behind you counts as further away
 function facing(at = yaw) {
   let best = null, bd = 1e9;
   for (const w of works) {
-    const d = wrap(w.theta - at), score = Math.abs(d) + (d > .002 ? 2.5 / MID : 0);
+    if (w.dir !== hd) continue;
+    const d = hd * wrap(w.theta - at), score = Math.abs(d) + (d > .002 ? 2.5 / MID : 0);
     if (score < bd) { bd = score; best = w; }
   }
   return best;
 }
 function wingAt(at = yaw) {
   let best = null, bd = 1e9;
-  for (const it of items) { const d = Math.abs(wrap(it.theta - at)); if (d < bd) { bd = d; best = it; } }
+  for (const it of items) { if (it.dir !== hd) continue; const d = Math.abs(wrap(it.theta - at)); if (d < bd) { bd = d; best = it; } }
   return best.wing;
 }
 
@@ -872,7 +982,7 @@ wingNav.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const it = items.find(x => x.kind === 'wing' && x.wing === WINGS[+b.dataset.w]);
   closeIndex(); unfocus();
-  travel(it.theta);
+  travel(it);
 });
 function markWing(wg) {
   const i = WINGS.indexOf(wg);
@@ -920,7 +1030,7 @@ const railPos = (() => {
   $('#rail-track').addEventListener('click', e => { const b = e.target.closest('.tick'); if (b) walkTo(works[+b.dataset.i]); });
   $('#rail-wings').addEventListener('click', e => {
     const b = e.target.closest('.rail-wing'); if (!b) return;
-    travel(items.find(x => x.kind === 'wing' && x.wing === WINGS[+b.dataset.w]).theta);
+    travel(items.find(x => x.kind === 'wing' && x.wing === WINGS[+b.dataset.w]));
   });
 }
 const ticks = [...document.querySelectorAll('.tick')], railWings = [...document.querySelectorAll('.rail-wing')];
@@ -933,22 +1043,27 @@ function mapActive(w) {
 function mapUpdate() {}
 
 /* ───────────────────────── Focus ───────────────────────── */
-function panelSize() {
-  if (innerWidth <= 820) return { x: 0, y: Math.min(innerHeight * .56, $('#panel .pcard').offsetHeight + 20) };
-  return { x: Math.min(390, innerWidth * .36) + 36, y: 0 };
+// the clear part of the screen in a close-up: under the header, beside or above the card
+function clearArea() {
+  const top = $('#top').getBoundingClientRect().bottom, card = $('#panel .pcard');
+  if (innerWidth <= 820) return { t: top + 14, b: innerHeight - card.offsetHeight - 14, l: 14, r: innerWidth - 14 };
+  return { t: top + 14, b: innerHeight - 20, l: 24, r: innerWidth - card.offsetWidth - 18 - 24 };
 }
+function panelSize() { const a = clearArea(); return { x: innerWidth - (a.l + a.r), y: innerHeight - (a.t + a.b) }; }
 // long trips fade to black and back instead of racing down the hall
 const FAR = 26;
-function isFar(theta) { return Math.abs(wrap(theta - yaw)) * MID > FAR; }
+// far away, or on the other wall: the tour turns round there, so you are set down facing the right way
+function isFar(it) { return it.dir !== hd || Math.abs(wrap(it.theta - yaw)) * MID > FAR; }
 function teleport(fn) { fadeTarget = 1; onDark = fn; }
-function travel(theta) {
-  if (isFar(theta)) teleport(() => { yaw = yawTarget = nearest(theta, yaw); });
-  else yawTarget = nearest(theta, yaw);
+function land(it) { hd = it.dir; yaw = yawTarget = nearest(it.theta, yaw); lookSide = it.side ? -1 : 1; frameW = it.ow || 1.5; }
+function travel(it) {
+  if (isFar(it)) teleport(() => land(it));
+  else yawTarget = nearest(it.theta, yaw);
 }
 function focus(w) {
   if (!w) return;
   closeIndex();
-  if (isFar(w.theta)) { teleport(() => { yaw = yawTarget = nearest(w.theta, yaw); focus(w); }); return; }
+  if (isFar(w)) { teleport(() => { land(w); focus(w); }); return; }
   const was = mode;
   mode = 'focus'; focusW = w;
   kPos = was === 'focus' ? 2.4 : 2.1;
@@ -971,7 +1086,7 @@ function unfocus() {
 function step(dir) {
   if (mode === 'focus') { focus(works[(focusW.index + dir + total) % total]); return; }
   const f = facing(yawTarget);
-  const ahead = -wrap(f.theta - yawTarget);
+  const ahead = -hd * wrap(f.theta - yawTarget);
   let target = f;
   if (dir > 0 && ahead <= .002) target = works[(f.index + 1) % total];
   if (dir < 0 && ahead >= -.002) target = works[(f.index - 1 + total) % total];
@@ -979,7 +1094,7 @@ function step(dir) {
 }
 function walkTo(w) {
   if (mode === 'focus') { focus(w); return; }
-  travel(w.theta);
+  travel(w);
 }
 function fillPanel(w) {
   const { work } = w;
@@ -995,7 +1110,7 @@ function fillPanel(w) {
   $('#p-story').textContent = work.story;
   $('#p-look').textContent = work.look;
   $('#p-source').href = source(work);
-  $('#panel .pcard').scrollTop = 0;
+  $('.p-body').scrollTop = 0;
   showTab('story');
   for (const el of [$('#p-title'), $('.p-artist'), $('.p-facts'), $('.p-body')]) {
     el.classList.remove('swap'); void el.offsetWidth; el.classList.add('swap');
@@ -1007,7 +1122,12 @@ function showTab(which) {
   $('#t-look').setAttribute('aria-selected', String(which === 'look'));
   $('#p-story').hidden = which !== 'story';
   $('#p-look').hidden = which !== 'look';
+  $('.p-body').scrollTop = 0; fadeBody();
 }
+// when a text is longer than the card, its last line fades to show that it scrolls
+function fadeBody() { const b = $('.p-body'); b.classList.toggle('more', b.scrollHeight - b.clientHeight - b.scrollTop > 6); }
+$('.p-body').addEventListener('scroll', fadeBody, { passive: true });
+addEventListener('resize', fadeBody);
 $('#t-story').addEventListener('click', () => showTab('story'));
 $('#t-look').addEventListener('click', () => showTab('look'));
 
@@ -1084,7 +1204,7 @@ $('#btn-menu').addEventListener('click', () => body.classList.contains('menu-ope
 $('#menu-wings').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   closeMenu(); unfocus();
-  travel(items.find(x => x.kind === 'wing' && x.wing === WINGS[+b.dataset.w]).theta);
+  travel(items.find(x => x.kind === 'wing' && x.wing === WINGS[+b.dataset.w]));
 });
 $('#menu-index').addEventListener('click', () => { closeMenu(); openIndex(); });
 $('#menu-sound').addEventListener('click', () => $('#btn-sound').click());
@@ -1192,7 +1312,7 @@ $('#btn-full').addEventListener('click', () => {
   let sy = null, dragY = 0;
   card.addEventListener('pointerdown', e => {
     if (innerWidth > 820 || e.target.closest('button, a')) return;
-    if (e.clientY - card.getBoundingClientRect().top > 96 || card.scrollTop > 0) return;
+    if (e.clientY - card.getBoundingClientRect().top > 96) return;
     sy = e.clientY; dragY = 0;
     try { card.setPointerCapture(e.pointerId); } catch (err) { /* the pointer already ended */ }
   });
@@ -1319,10 +1439,8 @@ addEventListener('keydown', wake, { once: true });
 addEventListener('resize', () => {
   setFov();
   renderer.setSize(innerWidth, innerHeight);
-  composer.setSize(innerWidth, innerHeight);
-  bloom.resolution.set(innerWidth / 2, innerHeight / 2);
+  sizeScene();
   floor.getRenderTarget().setSize(Math.round(innerWidth * DPR * REFL), Math.round(innerHeight * DPR * REFL));
-  finish.uniforms.uAspect.value = innerWidth / innerHeight;
   if (Z.open) { Z.fit = Math.min(innerWidth * .9 / Z.w, (innerHeight - 110) * .9 / Z.h); Z.s = Math.max(Z.s, Z.fit); zApply(); }
 });
 
@@ -1380,7 +1498,7 @@ $('#ld-frame').innerHTML = frameSVG();
 const ldStart = performance.now();
 let loadTarget = 0, loadShown = 0, loadDone = false;
 function loadProgress(p) { loadTarget = Math.max(loadTarget, p); }
-const CYCLE = ['mona', 'satan', 'stanczyk', 'adam', 'jester', 'angel', 'nightmare', 'ambassadors', 'supper', 'scream']
+const CYCLE = ['mona', 'chess', 'satan', 'stanczyk', 'supper', 'jester', 'wanderer', 'angel', 'desert', 'fallen']
   .map(id => works.find(w => w.work.id === id)).filter(Boolean)
   .map(w => ({ w, ok: false, src: img(w.work, 500) }));
 let cycI = 0, cycTimer = 0, opened = false;
@@ -1406,8 +1524,9 @@ function tickLoader(dt) {
   ldPct.textContent = String(Math.round(loadShown * 100)).padStart(3, '0');
   if (loadShown >= .999 && opened && performance.now() - ldStart > 3000) finishLoader();
 }
+let openedAt = 1e12;                                    // speed is judged only once the first pictures have settled
 function finishLoader() {
-  loadDone = true;
+  loadDone = true; openedAt = performance.now() + 4000;
   setTimeout(() => { clearInterval(cycTimer); const mona = works.find(w => w.work.id === 'mona'); ldImg.src = img(mona.work, 500); ldTitle.textContent = 'Welcome'; }, 150);
   setTimeout(() => ld.classList.add('closing'), 520);
   setTimeout(() => {
@@ -1430,10 +1549,10 @@ setTimeout(() => loadProgress(1), 12000);           // never keep anyone waiting
 const INTRO_T = 7.4;
 function startIntro() {
   const end = items[0].theta;
-  intro = { t: REDUCE ? INTRO_T : -.2, end, start: end + .14 };
+  intro = { t: REDUCE ? INTRO_T : -.2, end, start: end + hd * .14 };
   yaw = intro.start;
   intro.when = lamps.map(l => {
-    const ahead = -wrap(l.theta - end) * MID;
+    const ahead = -hd * wrap(l.theta - end) * MID;
     if (ahead < -3) return 4.2 + Math.random() * 1.2;
     return .25 + Math.max(0, ahead + 3) * .075 + (l.side ? .1 : 0);
   });
@@ -1452,7 +1571,7 @@ function updateIntro(dt) {
   const e = 1 - Math.pow(1 - k, 3);
   yaw = intro.start + (intro.end - intro.start) * e;
   frameW = damp(frameW, facing(intro.end).ow, 2.4, dt);
-  walkPose(yaw, wantPos, wantLook, (1 - e) * .1, 1);
+  walkPose(yaw, wantPos, wantLook, (1 - e) * .1, lookSide);
   kPos = 4;
   lamps.forEach((l, i) => {
     if (ign[i] === null && intro.t >= intro.when[i]) ignite(i, 0, intro.when[i] > 4 || i % 2 === 1);
@@ -1473,22 +1592,22 @@ let last = performance.now(), whereTimer = 0, hiTick = 0, idleFrame = false;
 const lastCam = new THREE.Vector3(), lastLook = new THREE.Vector3();
 
 // Quality adapts to the device. Frame times are watched in two-second windows; if a device cannot hold
-// a smooth rate it steps down, one notch at a time: fewer pixels, then no floor reflection, then no glow
-// or dust, then fewer pixels again and less multisampling. It never steps back up, so it never flickers.
+// a smooth rate it steps down, one notch at a time: slightly fewer pixels, then no floor reflection, then no
+// glow or dust. Edges always stay smoothed. It never steps back up, so it never flickers.
 const Q = { level: 0, t0: 0, last: 0, gaps: [], bad: 0 };
 const blackTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); blackTex.needsUpdate = true;
-function setPixels(p) { renderer.setPixelRatio(p); composer.setPixelRatio(p); composer.setSize(innerWidth, innerHeight); }
+function setPixels(p) { renderer.setPixelRatio(p); renderer.setSize(innerWidth, innerHeight); sizeScene(); }
 // [what it does, the frame rate below which it is taken]
 const QSTEPS = [
-  [() => setPixels(Math.max(1, renderer.getPixelRatio() * .82)), 45],
-  [() => { floor.onBeforeRender = () => {}; floor.material.uniforms.tDiffuse.value = blackTex; }, 45],
-  [() => { bloom.enabled = false; dust.visible = false; }, 40],
-  [() => setPixels(Math.max(.85, renderer.getPixelRatio() * .85)), 30],
-  [() => { for (const t of [composer.renderTarget1, composer.renderTarget2]) { t.samples = MOBILE ? 0 : 2; t.dispose(); } }, 26],
+  [() => setPixels(Math.max(1, renderer.getPixelRatio() * .85)), 46],
+  [() => setPixels(Math.max(1, renderer.getPixelRatio() * .85)), 46],
+  [() => { floor.onBeforeRender = () => {}; floor.material.uniforms.tDiffuse.value = blackTex; }, 42],
+  [() => { finish.uniforms.uGlow.value = 0; dust.visible = false; }, 38],
+  [() => setPixels(Math.max(.85, renderer.getPixelRatio() * .85)), 28],
 ];
 function governQuality(now, still) {
   if (!loadDone || document.hidden || Q.level >= QSTEPS.length) return;
-  if (still || fade > .01 || !Q.t0 || now - Q.last > 250) { Q.t0 = still ? 0 : now; Q.last = now; Q.gaps.length = 0; return; }
+  if (mode === 'intro' || now - openedAt < 9000 || still || fade > .01 || !Q.t0 || now - Q.last > 250) { Q.t0 = still ? 0 : now; Q.last = now; Q.gaps.length = 0; return; }
   Q.gaps.push(now - Q.last); Q.last = now;
   if (now - Q.t0 < 2000) return;
   const g = Q.gaps, mean = g.reduce((a, b) => a + b, 0) / g.length;
@@ -1524,7 +1643,7 @@ function frame(now) {
 
   if (mode === 'intro') {
     if (intro) updateIntro(dt);
-    else walkPose(yaw + .14, wantPos, wantLook);
+    else walkPose(yaw + hd * .14, wantPos, wantLook, 0, lookSide);
   } else if (mode === 'walk') {
     const prev = yaw;
     // eased, with a walking speed limit so the hall never rushes past
@@ -1536,24 +1655,22 @@ function frame(now) {
     frameW = damp(frameW, facing(yawTarget).ow, 2.4, dt);
     const bob = Math.sin(walked * 2.2) * .025 * clamp(stepM / dt / 3, 0, 1);
     walkPose(yaw, wantPos, wantLook, bob + Math.sin(t * .6) * .01, lookSide);
-    wantLook.addScaledVector(tmp.set(Math.cos(yaw), 0, Math.sin(yaw)), -pxS * .5); wantLook.y -= pyS * .45;
+    wantLook.addScaledVector(tmp.set(Math.cos(yaw), 0, Math.sin(yaw)), -hd * pxS * .5); wantLook.y -= pyS * .45;
     shared.uAmb.value = damp(shared.uAmb.value, WALL_AMB, 2, dt);
     kPos = damp(kPos, 8, .9, dt);
   } else if (mode === 'focus') {
-    const w = focusW, ps = panelSize();
-    const W = innerWidth, Hh = innerHeight;
-    const fullH = Hh + ps.y, availW = W - ps.x, availH = Hh - ps.y - (innerWidth > 820 ? 70 : 60);
-    const dMax = CW - w.off - .6;
+    const w = focusW, a = clearArea();
+    // the screen is a window onto a larger picture centred on the clear area, so the lens covers fullH, not just the screen
+    const fullH = innerHeight * 2 - (a.t + a.b), availW = a.r - a.l, availH = Math.max(120, a.b - a.t);
+    const dMax = CW - w.off - .6, FIT = 1.06;
     // the widest lens this painting needs if we stand as far back as the hall allows
-    const tanNeed = Math.max(w.oh * 1.35 * fullH / (2 * dMax * availH), w.ow * 1.22 * fullH / (2 * dMax * availW));
-    fovTarget = clamp(Math.max(baseFov(), 2 * Math.atan(tanNeed) * 180 / Math.PI), 30, 100);
+    const needT = Math.max(w.oh * FIT / availH, w.ow * FIT / availW) * fullH / 2;
+    fovTarget = clamp(Math.max(baseFov(), 2 * Math.atan(needT / dMax) * 180 / Math.PI), 30, 100);
     const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    const dist = clamp(Math.max(
-      w.oh * 1.35 * fullH / (2 * tan * availH),
-      w.ow * 1.22 * fullH / (2 * tan * availW), 1.7), 1.7, dMax);
+    const dist = clamp(needT / tan, 1.5, dMax);
     const s = w.side ? 1 : -1;
     wantPos.copy(P(w.theta, w.r + s * (w.off + dist), w.y));
-    wantLook.copy(P(w.theta, w.r, w.y - (innerWidth > 820 ? .06 : 0)));
+    wantLook.copy(P(w.theta, w.r, w.y));
     wantLook.addScaledVector(tmp.set(Math.cos(w.theta), 0, Math.sin(w.theta)), pxS * .1 * -s).y -= pyS * .07;
     shared.uAmb.value = damp(shared.uAmb.value, WALL_AMB * .72, 2, dt);
     kPos = damp(kPos, 4, .6, dt);
@@ -1618,13 +1735,13 @@ function frame(now) {
     if (whereTimer > .12) { whereTimer = 0; updateWhere(); }
     mapUpdate();
   }
-  // phones rest at half rate when nothing is moving; everything renders at full rate while you walk
+  // everything rests at half rate when nothing is moving; everything renders at full rate while you walk
   const moved = camPos.distanceToSquared(lastCam) + camLook.distanceToSquared(lastLook);
   lastCam.copy(camPos); lastLook.copy(camLook);
-  const still = MOBILE && mode !== 'intro' && fade < .01 && moved < 1e-7;
+  const still = mode !== 'intro' && fade < .01 && moved < 1e-7;
   governQuality(now, still);
   if (still && (idleFrame = !idleFrame)) return;
-  composer.render();
+  render();
 }
 requestAnimationFrame(frame);
 renderer.compile(scene, camera);

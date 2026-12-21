@@ -5,7 +5,7 @@ import * as THREE from 'three';
 export function damaskTexture(size, aniso) {
   const W = size, H = size * 1.5, c = document.createElement('canvas');
   c.width = W; c.height = H;
-  const x = c.getContext('2d');
+  const x = c.getContext('2d', { willReadFrequently: true });
   x.fillStyle = '#000'; x.fillRect(0, 0, W, H);
   const U = W / 100;                                              // the motif is designed on a 100 × 150 grid
   const both = fn => { for (const s of [1, -1]) { x.save(); x.scale(s, 1); fn(); x.restore(); } };
@@ -145,4 +145,75 @@ export function carving(kind, t, aniso, N = 512) {
     x.anisotropy = aniso; if (srgb) x.colorSpace = THREE.SRGBColorSpace; x.needsUpdate = true; return x;
   };
   return { normalMap: tex(nd), map: tex(cd, true), roughnessMap: tex(rd) };
+}
+
+/* ───────────── Upper walls and ceiling ───────────── */
+// red = height of the relief, green = where it is gilded
+function penOn(x) {
+  const lobe = (px, py, a, len, wid, col) => {
+    x.save(); x.translate(px, py); x.rotate(a); x.beginPath(); x.moveTo(0, 0);
+    x.bezierCurveTo(wid * .2, -len * .4, wid, -len * .5, wid, -len * .78);
+    x.bezierCurveTo(wid, -len * 1.07, -wid, -len * 1.07, -wid, -len * .78);
+    x.bezierCurveTo(-wid, -len * .5, -wid * .2, -len * .4, 0, 0);
+    x.fillStyle = col; x.fill();
+    x.beginPath(); x.moveTo(0, -len * .3); x.lineTo(0, -len * .75); x.strokeStyle = '#300'; x.lineWidth = wid * .22; x.lineCap = 'round'; x.stroke();
+    x.restore();
+  };
+  const disc = (px, py, r, col) => { x.beginPath(); x.arc(px, py, r, 0, 7); x.fillStyle = col; x.fill(); };
+  const rosette = (px, py, r, n = 8) => {
+    for (let i = 0; i < n; i++) lobe(px, py, i * Math.PI * 2 / n, r, r * .3, '#ff0');
+    disc(px, py, r * .3, '#300'); disc(px, py, r * .2, '#ff0');
+  };
+  return { lobe, disc, rosette };
+}
+function finishTex(c, aniso) { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; return t; }
+
+// the frieze: laurel swags hung between gilded rosettes, with a ribbon drop at each one. 400 × 100 units, two swags
+export function friezeTexture(width, aniso) {
+  const c = document.createElement('canvas'); c.width = width; c.height = width / 4;
+  const x = c.getContext('2d', { willReadFrequently: true }), { lobe, disc, rosette } = penOn(x);
+  x.fillStyle = '#000'; x.fillRect(0, 0, c.width, c.height);
+  x.scale(width / 400, width / 400);
+  for (let k = -1; k < 3; k++) {
+    const x0 = k * 200;
+    // the garland, thicker in the middle, leaves lying both ways from its lowest point
+    const at = t => [x0 + 14 + 172 * t, 24 + 44 * 4 * t * (1 - t)];
+    for (let i = 0; i <= 30; i++) {
+      const t = i / 30, [px, py] = at(t), [qx, qy] = at(t + .01), a = Math.atan2(qx - px, -(qy - py)), k2 = .55 + .45 * Math.sin(Math.PI * t), out = t < .5 ? 0 : Math.PI;
+      for (const s of [-.75, 0, .75]) lobe(px, py, a + out + Math.PI + s, 15 * k2, 4 * k2, '#c00');
+    }
+    for (let i = 2; i < 29; i += 3) { const [px, py] = at(i / 30); disc(px + 1.5, py + 1, 2.3, '#ff0'); }
+    // ribbon drop
+    for (let j = 0; j < 5; j++) for (const s of [1, -1]) lobe(x0 + s * 1.5, 38 + j * 10, Math.PI + s * -.45, 12 - j, 3.2, '#c00');
+    disc(x0, 90, 3, '#ff0');
+    // small palmette in the hollow above each swag
+    for (const a of [-1.05, -.55, 0, .55, 1.05]) lobe(x0 + 100, 40, a, a ? 19 : 24, 3.6, '#c00');
+    disc(x0 + 100, 41, 3.4, '#ff0');
+    rosette(x0, 24, 15);
+  }
+  return finishTex(c, aniso);
+}
+
+// one ceiling coffer: stepped mouldings going down to a panel with a gilded rose.
+// red = shade, green = gold
+export function cofferTexture(size, aniso) {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const x = c.getContext('2d', { willReadFrequently: true }), { rosette, lobe } = penOn(x);
+  x.scale(size / 100, size / 100);
+  const box = (a, col) => { x.fillStyle = col; x.fillRect(a, a, 100 - 2 * a, 100 - 2 * a); };
+  const bevel = (a, b, lo, hi) => {                              // a frame lit from one side
+    const q = (p, v) => { x.beginPath(); p.forEach(([i, j], k) => k ? x.lineTo(i, j) : x.moveTo(i, j)); x.fillStyle = `rgb(${v},0,0)`; x.fill(); };
+    const A = 100 - a, B = 100 - b;
+    q([[a, a], [A, a], [B, b], [b, b]], lo); q([[a, A], [A, A], [B, B], [b, B]], hi);
+    q([[a, a], [b, b], [b, B], [a, A]], (lo + hi) / 2); q([[A, a], [B, b], [B, B], [A, A]], (lo + hi) / 2);
+  };
+  box(0, 'rgb(225,0,0)');
+  box(9, 'rgb(225,190,0)'); box(10.6, 'rgb(150,0,0)');
+  bevel(10.6, 19, 120, 235); box(19, 'rgb(205,0,0)');
+  bevel(22, 28, 105, 225); box(28, 'rgb(170,0,0)');
+  x.save(); x.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 4; i++) lobe(50, 50, Math.PI / 4 + i * Math.PI / 2, 21, 4.6, 'rgb(40,170,0)');
+  rosette(50, 50, 14, 10);
+  x.restore();
+  return finishTex(c, aniso);
 }
