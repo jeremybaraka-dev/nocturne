@@ -184,7 +184,7 @@ body:not(.landed) #brand-word { opacity: 0; }
 }
 .cta:hover { color: var(--gilt-hi); border-color: var(--gilt); gap: 12px; }
 #facing-count { display: none; }
-.icon-m, .grab { display: none; }
+.icon-m, .grab, .tab-m { display: none; }
 #menu { display: none; }
 .swap { animation: swap .6s var(--ease); }
 @keyframes swap { from { opacity: 0; transform: translateY(8px); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
@@ -551,25 +551,37 @@ body.zoomed .zoom-mini { opacity: 1; }
   .hint { margin-top: 6px; font-size: 11px; max-height: 20px; transition: opacity .6s ease, max-height .6s ease, margin .6s ease; overflow: hidden; }
   body.walked .hint { opacity: 0; max-height: 0; margin-top: 0; }
 
-  /* the painting card becomes a sheet that rises from the bottom edge */
+  /* the painting card becomes a slim sheet on the bottom edge, so the art keeps most of the screen.
+     Its height never changes, so nothing jumps as you go from one painting to the next */
   #panel { top: auto; left: 0; right: 0; bottom: 0; width: auto; transform: translateY(40px); align-items: flex-end; }
   .pcard {
-    padding: 8px max(18px, env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
-    max-height: 60vh; max-height: 60dvh; border-radius: 24px 24px 0 0; border-bottom: 0;
-    transition: transform .4s var(--ease);
+    position: relative; padding: 7px max(18px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+    max-height: 62vh; max-height: 62dvh; border-radius: 22px 22px 0 0; border: 0; border-top: 1px solid rgba(201,164,92,.32);
+    background: linear-gradient(180deg, rgba(29,25,21,.95), rgba(18,15,13,.97)); box-shadow: 0 -18px 50px rgba(30,20,6,.28);
+    transition: transform .45s var(--ease);
   }
-  .grab { display: block; width: 42px; height: 4px; margin: 4px auto 12px; border-radius: 4px; background: rgba(239,233,223,.26); }
+  .grab { display: block; width: 38px; height: 4px; margin: 2px auto 9px; border-radius: 4px; background: rgba(239,233,223,.28); }
   .grab, .p-meta, #p-title, .p-artist { touch-action: none; }
-  #p-title { font-size: 25px; margin-top: 6px; }
-  .p-artist { font-size: 16.5px; }
-  .p-facts { grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px 10px; margin-top: 10px; padding: 10px 0; }
-  .p-facts dd { font-size: 12.5px; }
-  .p-tabs { margin-top: 12px; }
-  .pcard > .p-body { margin-top: 8px; }
-  .p-body p { font-size: 14px; line-height: 1.55; }
-  #p-look { font-size: 16.5px; }
-  .p-actions { margin-top: 14px; }
+  .p-meta { position: absolute; top: 24px; right: max(18px, env(safe-area-inset-right)); font-size: 12px; }
+  #p-wing { display: none; }
+  #p-title { font-size: 24px; line-height: 28px; margin: 0 58px 1px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .p-artist { font-size: 16px; flex-wrap: nowrap; white-space: nowrap; }
+  .p-tabs { order: 1; margin-top: 11px; width: auto; }
+  .p-tabs button { flex: 1; min-height: 34px; padding: 6px 4px; }
+  .tab-m { display: block; }
+  .pcard > .p-body { order: 2; margin-top: 10px; height: 108px; min-height: 0; flex: none; }
+  .p-body p { font-size: 14px; line-height: 1.54; }
+  #p-look { font-size: 16.5px; line-height: 1.32; }
+  .pcard .p-facts { order: 2; display: none; }
+  .p-facts div:nth-child(n+3) dd { grid-column: span 3; }
+  .pcard.facts .p-facts { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); align-content: start; gap: 7px 14px; height: 108px; margin-top: 10px; padding: 2px 0 0; border: 0; overflow-y: auto; }
+  .pcard.facts .p-body { display: none; }
+  .p-facts dt { font-size: 12.5px; }
+  .p-facts dd { font-size: 13.5px; }
+  .p-actions { order: 3; margin-top: 11px; }
   .p-credit { display: none; }
+  #p-back kbd { display: none; }
+  #p-back { padding: 0 18px; }
 
   #index { padding: calc(84px + env(safe-area-inset-top)) 16px 60px; }
   .index-head { grid-template-columns: 1fr; margin-bottom: 26px; }
@@ -621,21 +633,23 @@ body.zoomed .zoom-mini { opacity: 1; }
   #brand-word { font-size: 19px; }
   .where-facing em { font-size: 24px; }
 }
-/* small phones: a tighter sheet, so the buttons always fit */
+/* small phones: tighter still */
 @media (max-width: 820px) and (max-height: 720px) and (orientation: portrait) {
-  .pcard { max-height: 68vh; max-height: 68dvh; padding-top: 6px; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
-  .grab { margin: 3px auto 7px; }
-  #p-title { font-size: 22px; margin: 3px 0 2px; }
-  .p-artist { font-size: 15.5px; }
-  .p-facts { margin-top: 7px; padding: 7px 0; gap: 3px 9px; }
+  .grab { margin-bottom: 6px; }
+  .p-meta { top: 20px; }
+  #p-title { font-size: 21.5px; line-height: 25px; }
+  .p-artist { font-size: 15px; }
+  .pcard.facts .p-facts { gap: 4px 13px; }
+  .p-facts dt, .p-facts dd { font-size: 12.5px; line-height: 1.4; }
   .p-tabs { margin-top: 8px; }
-  .p-body p { font-size: 13.5px; line-height: 1.5; }
-  #p-look { font-size: 15.5px; line-height: 1.4; }
-  .p-actions { margin-top: 9px; }
-  .primary, .p-actions .round, .ghost { min-height: 42px; height: 42px; }
+  .pcard > .p-body, .pcard.facts .p-facts { height: 82px; margin-top: 8px; }
+  .p-body p { font-size: 13.5px; line-height: 1.52; }
+  #p-look { font-size: 15.5px; line-height: 1.32; }
+  .p-actions { margin-top: 8px; }
+  .primary, .p-actions .round, .p-actions .ghost { min-height: 42px; height: 42px; }
 }
 /* phones cannot go full screen reliably (iOS refuses it), so the button only shows where it works */
-@media (pointer: coarse) { #btn-full { display: none; } }
+@media (pointer: coarse) { #btn-full, kbd { display: none; } }
 /* the artist sits on its own line under the title */
 .facing-meta { display: block; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 

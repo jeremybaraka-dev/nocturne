@@ -43,9 +43,9 @@ It holds up under a crowd because there is no server code at all. The page, styl
 A narrow screen cannot hold the whole hall, so phones get their own version:
 
 - a lower, more intimate hall, and the camera looks along it at three-quarters, so the current painting sits just left of centre and the next ones recede to the right
-- the camera steps back for wide works, and the close-up lens widens just enough for large paintings to fit above the card
+- close-ups are straight on and fill the space above a slim sheet, whose height never changes; date, size and museum sit in their own Details tab
 - a full-width header with an index button and a menu of the four rooms; a centred caption with "Step closer", round arrows and the timeline
-- swipe left or up to walk on, tap a painting to step closer, drag the card down to step back
+- the view gives under your finger and one swipe is one painting: swipe left or up to walk on, tap a painting to step closer, drag the card down to step back
 - a lighter renderer (fewer pixels, less multisampling, a smaller reflection) for phone graphics chips
 
 To preview the phone hall on a desktop browser, add `?mobile` to the address and make the window tall and narrow.

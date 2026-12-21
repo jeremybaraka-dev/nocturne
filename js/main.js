@@ -854,8 +854,10 @@ scene.add(hemi, sun, sun.target);
 // Two ways to draw. While you move: fewer pixels, so it stays fluid. The moment you stand still: full resolution,
 // and every new frame is nudged by a fraction of a pixel and averaged in, which smooths edges, carving and
 // distant patterns far better than any single frame could.
-const HDR = { format: THREE.RGBFormat, type: THREE.HalfFloatType, internalFormat: 'R11F_G11F_B10F' };
-const sceneRT = new THREE.WebGLRenderTarget(4, 4, { ...HDR, samples: 2 }), restRT = new THREE.WebGLRenderTarget(4, 4, { ...HDR, samples: 2 });
+const HDR = renderer.extensions.has('EXT_color_buffer_float')
+  ? { format: THREE.RGBFormat, type: THREE.HalfFloatType, internalFormat: 'R11F_G11F_B10F' }
+  : { type: THREE.HalfFloatType };                                  // some older phones cannot draw into the compact format
+const sceneRT = new THREE.WebGLRenderTarget(4, 4, { ...HDR, samples: MOBILE ? 2 : 4 }), restRT = new THREE.WebGLRenderTarget(4, 4, { ...HDR, samples: 2 });
 const accum = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
 const glowA = new THREE.WebGLRenderTarget(4, 4, { ...HDR, depthBuffer: false }), glowB = glowA.clone();
 const QUAD_VS = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
@@ -872,14 +874,17 @@ const blur = pass({ tMap: { value: null }, uDir: { value: new THREE.Vector2() } 
     c += (texture2D(tMap, vUv + uDir * 3.29).rgb + texture2D(tMap, vUv - uDir * 3.29).rgb) * .0945;
     c += (texture2D(tMap, vUv + uDir * 5.18).rgb + texture2D(tMap, vUv - uDir * 5.18).rgb) * .0104;
     gl_FragColor = vec4(c, 1.); }`);
-const finish = pass({ tMap: { value: sceneRT.texture }, tGlow: { value: glowA.texture }, uGlow: { value: .16 }, uAspect: { value: 1 }, tPrev: { value: null }, uMix: { value: 0 } }, `
-  uniform sampler2D tMap, tGlow, tPrev; uniform float uGlow, uAspect, uMix; varying vec2 vUv;
+const finish = pass({ tMap: { value: sceneRT.texture }, tGlow: { value: glowA.texture }, uGlow: { value: .16 }, uAspect: { value: 1 }, tPrev: { value: null }, uMix: { value: 0 }, uSoft: { value: new THREE.Vector2() } }, `
+  uniform sampler2D tMap, tGlow, tPrev; uniform float uGlow, uAspect, uMix; uniform vec2 uSoft; varying vec2 vUv;
   vec3 neutral(vec3 c) {                                          // after Khronos PBR Neutral: keeps the colours of the paintings true
     float x = min(c.r, min(c.g, c.b)); c -= (x < .08 ? x - 6.25 * x * x : .04) * .45;   // the full toe would sink the shadows of dark paintings
     float p = max(c.r, max(c.g, c.b)); if (p < .76) return c;
     float n = 1. - .0576 / (p + .24 - .76); c *= n / p; return mix(vec3(n), c, 1. / (.15 * (p - n) + 1.)); }
   void main(){
-    vec3 c = texture2D(tMap, vUv).rgb; if (any(isnan(c)) || any(isinf(c))) c = vec3(0.);
+    vec3 c;
+    if (uSoft.x > 0.) c = .25 * (min(texture2D(tMap, vUv + uSoft * vec2(.4, 1.)).rgb, 4.) + min(texture2D(tMap, vUv + uSoft * vec2(-1., .4)).rgb, 4.) + min(texture2D(tMap, vUv + uSoft * vec2(-.4, -1.)).rgb, 4.) + min(texture2D(tMap, vUv + uSoft * vec2(1., -.4)).rgb, 4.));
+    else c = texture2D(tMap, vUv).rgb;
+    if (any(isnan(c)) || any(isinf(c))) c = vec3(0.);
     c = neutral(clamp(c, 0., 12.) + texture2D(tGlow, vUv).rgb * uGlow);
     c = mix(c * 12.92, 1.055 * pow(max(c, vec3(.0031308)), vec3(1. / 2.4)) - .055, step(.0031308, c));
     vec2 d = (vUv - .5) * vec2(uAspect, 1.) / max(uAspect, 1.);
@@ -891,12 +896,15 @@ const finish = pass({ tMap: { value: sceneRT.texture }, tGlow: { value: glowA.te
     gl_FragColor = vec4(c, 1.); }`);
 const prevRT = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });
 finish.uniforms = finish.material.uniforms;
-let moveScale = MOBILE ? .72 : .8;                                   // share of full resolution used in motion; adapts to the device
+// share of full resolution used in motion, learned separately for the hall and for close-ups, which are lighter
+const scales = MOBILE ? { walk: .76, focus: .9 } : { walk: .8, focus: .95 };
+const scaleNow = () => mode === 'focus' ? 'focus' : 'walk';
+function fitMotion() { const k = scales[scaleNow()], w = Math.round(accum.width * k), h = Math.round(accum.height * k); if (sceneRT.width !== w || sceneRT.height !== h) sceneRT.setSize(w, h); }
 let shots = 0;                                                     // frames averaged so far in the resting picture
 const restart = () => { shots = 0; };
 function sizeScene() {
   const p = renderer.getPixelRatio(), w = Math.floor(innerWidth * p), h = Math.floor(innerHeight * p);
-  sceneRT.setSize(Math.round(w * moveScale), Math.round(h * moveScale)); restRT.setSize(w, h); accum.setSize(w, h);
+  restRT.setSize(w, h); accum.setSize(w, h); sceneRT.setSize(Math.round(w * scales.walk), Math.round(h * scales.walk));
   glowA.setSize(w >> 2, h >> 2); glowB.setSize(w >> 2, h >> 2);
   bright.material.uniforms.uPx.value.set(1.5 / w, 1.5 / h);
   finish.uniforms.uAspect.value = innerWidth / innerHeight; restart();
@@ -914,7 +922,8 @@ function render(rest = false) {
     renderer.autoClear = false; renderer.setRenderTarget(accum); blend.render(renderer); renderer.autoClear = true;
     camera.setViewOffset(v.fullWidth, v.fullHeight, offX, offY, innerWidth, innerHeight);
     shots++; src = accum;
-  } else { shots = 0; draw(sceneRT); }
+  } else { shots = 0; fitMotion(); draw(sceneRT); }
+  finish.uniforms.uSoft.value.set(rest ? 0 : .33 / sceneRT.width, rest ? 0 : .33 / sceneRT.height);
   bright.material.uniforms.tMap.value = finish.uniforms.tMap.value = src.texture;
   if (finish.uniforms.uGlow.value) {
     renderer.setRenderTarget(glowA); bright.render(renderer);
@@ -959,7 +968,7 @@ const portrait = () => innerWidth < innerHeight;
 // the phone camera, in metres: distance from the wall, steps back, aim ahead, eye and aim heights, lens
 const MPOSE = { d: 5.5, b: 7.4, a: 1.0, eye: 1.6, ly: 1.9, fov: 62, wb: 2.2, wd: .35, wa: .4 };
 let frameW = 1.5;                                   // width of the painting in view, eased, so wide works get more room
-if (/[?&]tune\b/.test(location.search)) { window.MPOSE = MPOSE; setTimeout(() => { window.Q = Q; window.G = { settle: () => { settle = true; }, closeUp, clearArea, travel, renderer, render, works, items, R, RI, step, focus, get yaw() { return yaw; }, camera, sceneRT, scene, floor, finish, glowA, dust, setPixels, beams, restRT, night, get shots() { return shots; }, get moveScale() { return moveScale; }, get resting() { return resting; } }; }); }
+if (/[?&]tune\b/.test(location.search)) { window.MPOSE = MPOSE; setTimeout(() => { window.Q = Q; window.G = { settle: () => { settle = true; }, closeUp, clearArea, travel, renderer, render, works, items, R, RI, step, focus, get yaw() { return yaw; }, camera, sceneRT, scene, floor, finish, glowA, dust, setPixels, beams, restRT, night, get shots() { return shots; }, scales, fitTitle, get resting() { return resting; } }; }); }
 // the resting lens; in close-up it may widen so a large painting fits a narrow screen
 const baseFov = () => portrait() ? MPOSE.fov : innerWidth < 900 ? 66 : 60;
 let fovTarget = baseFov();
@@ -1094,59 +1103,45 @@ function mapUpdate() {}
 // the clear part of the screen in a close-up: under the header, beside or above the card
 function clearArea() {
   const top = $('#top').getBoundingClientRect().bottom, card = $('#panel .pcard');
-  if (innerWidth <= 820) return { t: top + 14, b: innerHeight - card.offsetHeight - 14, l: 14, r: innerWidth - 10 };
-  return { t: top + 16, b: innerHeight - 22, l: card.offsetWidth + 18 + 30, r: innerWidth - 16 };
+  if (innerWidth <= 820) return { t: top + 13, b: innerHeight - card.offsetHeight - 13, l: 11, r: innerWidth - 11 };
+  return { t: top + 14, b: innerHeight - 18, l: card.offsetWidth + 18 + 30, r: innerWidth - 16 };
 }
 function panelSize() { const a = clearArea(); return { x: innerWidth - (a.l + a.r), y: innerHeight - (a.t + a.b) }; }
 
-// The close-up: you stand a little before the painting and look at it along the wall, so its frame has depth,
-// the wall runs on beside it and the next painting shows at the edge. The lens and distance are fitted to the screen.
+// The close-up: you stand squarely in front of the painting, as close as it takes for it to fill the clear part of
+// the screen. A few degrees off centre, just enough for the frame to keep its depth.
 const fitCam = new THREE.PerspectiveCamera(), fv = new THREE.Vector3(), fr = new THREE.Vector3();
-const ANGLE = () => portrait() ? .55 : .42;
+const ANGLE = () => portrait() ? .035 : .06;
 let shot = null;
 function closeUp(w) {
   const a = clearArea(), key = [w.index, innerWidth, innerHeight, Math.round(a.t), Math.round(a.b), Math.round(a.l)].join();
   if (shot && shot.key === key) return shot;
   const fullW = innerWidth * 2 - (a.l + a.r), fullH = innerHeight * 2 - (a.t + a.b);
   const hx = (a.r - a.l) / fullW, hy = Math.max(120, a.b - a.t) / fullH, al = ANGLE();
-  const next = works[(w.index + 1) % total], gap = Math.abs(wrap(next.theta - w.theta)) * R - (w.ow + next.ow) / 2;
-  const seen = Math.min(w.ow / 2 + gap + next.ow * (portrait() ? .2 : .42), w.ow / 2 + 3.4);
   const wallP = (x, y, z) => P(w.theta + x / R, R - z, y);
   const C = wallP(0, w.y, .1), T = new THREE.Vector3(Math.cos(w.theta), 0, Math.sin(w.theta)), N = P(w.theta, -1, 0);
-  const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => wallP(i * w.ow / 2, w.y + j * w.oh / 2, w.F.d)), peek = wallP(seen, w.y, .1);
-  const eye = THREE.MathUtils.lerp(w.y, EYE, .3), dMax = (CW - 1.15) / Math.cos(al);
-  function place(d, fov, withPeek) {
+  const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => wallP(i * w.ow / 2, w.y + j * w.oh / 2, w.F.d));
+  const eye = w.y, dMax = CW - 1.15;
+  function place(d, fov) {
     fitCam.fov = fov; fitCam.aspect = fullW / fullH; fitCam.updateProjectionMatrix();
     fitCam.position.copy(C).addScaledVector(N, d * Math.cos(al)).addScaledVector(T, -d * Math.sin(al)); fitCam.position.y = eye;
-    const look = C.clone(), th = Math.tan(fov * Math.PI / 360); let bx0, bx1, by0, by1, px1;
+    const look = C.clone(), th = Math.tan(fov * Math.PI / 360); let bx0, bx1, by0, by1;
     for (let k = 0; k < 6; k++) {
       fitCam.lookAt(look); fitCam.updateMatrixWorld();
       bx0 = by0 = 9; bx1 = by1 = -9;
       for (const c of corners) { fv.copy(c).project(fitCam); bx0 = Math.min(bx0, fv.x); bx1 = Math.max(bx1, fv.x); by0 = Math.min(by0, fv.y); by1 = Math.max(by1, fv.y); }
-      px1 = fv.copy(peek).project(fitCam).x;
-      const right = withPeek ? Math.max(bx1, px1) : bx1, D = look.distanceTo(fitCam.position);
-      const ex = right - bx0 <= 2 * hx ? (right + bx0) / 2 : bx0 + hx * .97, ey = (by0 + by1) / 2;
+      const D = look.distanceTo(fitCam.position), ex = (bx1 + bx0) / 2, ey = (by0 + by1) / 2;
       fr.setFromMatrixColumn(fitCam.matrixWorld, 0); look.addScaledVector(fr, ex * th * fitCam.aspect * D);
       fr.setFromMatrixColumn(fitCam.matrixWorld, 1); look.addScaledVector(fr, ey * th * D);
     }
-    return { look, pos: fitCam.position.clone(), fov, ox: (bx1 - bx0) / (2 * hx), oy: (by1 - by0) / (2 * hy), fits: bx1 - bx0 <= 1.94 * hx && by1 - by0 <= 1.78 * hy, peeks: Math.max(bx1, px1) - bx0 <= 2 * hx };
+    return { look, pos: fitCam.position.clone(), fov, ox: (bx1 - bx0) / (2 * hx), oy: (by1 - by0) / (2 * hy), fits: bx1 - bx0 <= 1.98 * hx && by1 - by0 <= 1.98 * hy };
   }
   let best = null;
-  for (const fov of [46, 52, 58, 64, 72, 80, 90, 100]) {
-    for (let d = 1.8; d <= dMax; d += .16) {
-      if (!place(d, fov, false).fits) continue;
-      // step back a little further, if that is what it takes to bring the next painting into view
-      best = place(d, fov, true);
-      const most = portrait() ? 1.5 : 1.45;
-      for (let k = 1.04; k <= most && !best.peeks; k += .04) {     // past the far wall, a wider lens does the stepping back
-        const e = Math.min(dMax, d * k), th = Math.tan(fov * Math.PI / 360) * d * k / e;
-        best = place(e, Math.atan(th) * 360 / Math.PI, true);
-      }
-      break;
-    }
+  for (const fov of [42, 46, 50, 56, 62, 70, 80, 90, 100]) {
+    for (let d = 1.15; d <= dMax && !best; d += .06) { const c = place(d, fov); if (c.fits) best = c; }
     if (best) break;
   }
-  shot = Object.assign(best || place(dMax, 100, false), { key, T, N });
+  shot = Object.assign(best || place(dMax, 100), { key, T, N });
   return shot;
 }
 // long trips melt into the new view a few steps short of it, and you walk the last of the way
@@ -1209,7 +1204,7 @@ function fillPanel(w) {
   const { work } = w;
   $('#p-wing').textContent = `${w.wing.no} · ${w.wing.name}`;
   $('#p-count').textContent = `${w.index + 1} of ${total}`;
-  $('#p-title').textContent = work.title;
+  $('#p-title').textContent = work.title; fitTitle();
   $('#p-artist').textContent = work.artist;
   $('#p-life').textContent = work.life;
   $('#p-year').textContent = work.year;
@@ -1226,9 +1221,16 @@ function fillPanel(w) {
   }
 }
 
+// on phones a title keeps to one line: long ones are set a little smaller rather than cut off
+function fitTitle() {
+  const e = $('#p-title'); e.style.fontSize = '';
+  if (innerWidth <= 820 && e.scrollWidth > e.clientWidth) e.style.fontSize = Math.max(13.5, parseFloat(getComputedStyle(e).fontSize) * e.clientWidth / e.scrollWidth * .99) + 'px';
+}
 function showTab(which) {
   $('#t-story').setAttribute('aria-selected', String(which === 'story'));
   $('#t-look').setAttribute('aria-selected', String(which === 'look'));
+  $('#t-facts').setAttribute('aria-selected', String(which === 'facts'));
+  $('#panel .pcard').classList.toggle('facts', which === 'facts');
   $('#p-story').hidden = which !== 'story';
   $('#p-look').hidden = which !== 'look';
   $('.p-body').scrollTop = 0; fadeBody();
@@ -1236,9 +1238,10 @@ function showTab(which) {
 // when a text is longer than the card, its last line fades to show that it scrolls
 function fadeBody() { const b = $('.p-body'); b.classList.toggle('more', b.scrollHeight - b.clientHeight - b.scrollTop > 6); }
 $('.p-body').addEventListener('scroll', fadeBody, { passive: true });
-addEventListener('resize', fadeBody);
+addEventListener('resize', () => { fadeBody(); fitTitle(); });
 $('#t-story').addEventListener('click', () => showTab('story'));
 $('#t-look').addEventListener('click', () => showTab('look'));
+$('#t-facts').addEventListener('click', () => showTab('facts'));
 
 /* ───────────────────────── Index ───────────────────────── */
 {
@@ -1516,9 +1519,10 @@ $('#btn-full').addEventListener('click', () => {
 // Walking is paced. One scroll notch, one swipe or one key press moves exactly one painting,
 // and nothing new is taken until you have arrived. Trackpad momentum cannot run you down the hall.
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
-let down = null, dragging = false, ptrX = 0, ptrY = 0, needsPick = false;
+let down = null, dragging = false, stepped = false, ptrX = 0, ptrY = 0, needsPick = false;
 const tip = $('#hover-tip');
-const PACE = 1050;
+const PACE = 950;
+let pull = 0, pullTo = 0;                          // how far a drag has drawn the view along, in metres, before it becomes a step
 let lastStep = -1e9, lastWheel = 0, wheelAcc = 0, wheelArmed = true;
 function canStep() {
   return mode !== 'intro' && melt < .3 && performance.now() - lastStep > PACE && Math.abs(wrap(yawTarget - yaw)) * MID < .7;
@@ -1539,7 +1543,7 @@ function pick() {
 canvas.addEventListener('pointerdown', e => {
   if (mode === 'intro') { skipIntro(); return; }
   down = { x: e.clientX, y: e.clientY };
-  dragging = false;
+  dragging = false; stepped = false;
   try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* the pointer already ended */ }
 });
 canvas.addEventListener('pointermove', e => {
@@ -1553,14 +1557,15 @@ canvas.addEventListener('pointermove', e => {
   const horiz = Math.abs(dx) >= Math.abs(dy), mag = horiz ? dx : dy;
   if (!dragging && Math.hypot(dx, dy) > 8) { dragging = true; canvas.classList.add('grabbing'); }
   const need = horiz ? Math.min(110, innerWidth * .12) : Math.min(120, innerHeight * .07);
-  if (dragging && Math.abs(mag) > need) {
-    paced(mag < 0 ? 1 : -1);                              // swipe left or up to walk on
-    down.x = e.clientX; down.y = e.clientY;               // a long drag walks on, one painting at a time
+  if (!dragging || stepped) return;
+  pullTo = clamp(-mag / need, -1, 1) * .55;               // the view gives a little under the finger
+  if (Math.abs(mag) > need && paced(mag < 0 ? 1 : -1)) {  // swipe left or up to walk on: one swipe, one painting
+    stepped = true; pullTo = 0;
   }
 });
 canvas.addEventListener('pointerup', e => {
   if (!down) return;
-  const wasDrag = dragging;
+  const wasDrag = dragging; pullTo = 0;
   canvas.classList.remove('grabbing');
   down = null; dragging = false;
   if (wasDrag) return;
@@ -1570,7 +1575,7 @@ canvas.addEventListener('pointerup', e => {
   if (mode === 'focus' && w === focusW) openZoom(w);
   else focus(w);
 });
-canvas.addEventListener('pointercancel', () => { down = null; dragging = false; canvas.classList.remove('grabbing'); });
+canvas.addEventListener('pointercancel', () => { pullTo = 0; down = null; dragging = false; canvas.classList.remove('grabbing'); });
 canvas.addEventListener('pointerleave', () => { tip.classList.remove('on'); hoverW = null; px = py = 0; });
 
 addEventListener('wheel', e => {
@@ -1780,10 +1785,10 @@ function govern(now) {
   Q.gaps.push(now - Q.last); Q.last = now;
   if (now - Q.t0 < 900) return;
   const fps = 1000 * Q.gaps.length / (now - Q.t0); Q.t0 = now; Q.gaps.length = 0;
-  let to = moveScale;
-  if (fps < 50) { to = Math.max(.5, moveScale * (fps < 34 ? .8 : .9)); Q.good = 0; }
+  const key = scaleNow(), moveScale = scales[key]; let to = moveScale;
+  if (fps < 50) { to = Math.max(key === 'focus' ? .7 : .55, moveScale * (fps < 34 ? .8 : .9)); Q.good = 0; }
   else if (fps > 57 && ++Q.good >= 3) { to = Math.min(1, moveScale * 1.07); Q.good = 0; }
-  if (Math.abs(to - moveScale) > .01) { moveScale = to; sceneRT.setSize(Math.round(accum.width * to), Math.round(accum.height * to)); }
+  if (Math.abs(to - moveScale) > .01) scales[key] = to;
 }
 const tmp = new THREE.Vector3(), lc = new THREE.Color();
 // a critically damped spring: starts and stops softly, never overshoots. Returns [how far to move, new speed]
@@ -1813,6 +1818,7 @@ function frame(now) {
 
   if (melt > 0) { melt = Math.max(0, melt - dt / 1.15); finish.uniforms.uMix.value = melt * melt * (3 - 2 * melt); }
 
+  pull = damp(pull, pullTo, pullTo ? 14 : 5, dt); if (!pullTo && Math.abs(pull) < .002) pull = 0;
   if (mode === 'intro') {
     if (intro) updateIntro(dt);
     else walkPose(yaw + hd * .14, wantPos, wantLook, 0, lookSide);
@@ -1825,17 +1831,16 @@ function frame(now) {
     walked += stepM;
     frameW = damp(frameW, facing(yawTarget).ow, 2.4, dt);
     const bob = Math.sin(walked * 2.2) * .025 * clamp(stepM / dt / 3, 0, 1);
-    walkPose(yaw, wantPos, wantLook, bob, lookSide);
+    walkPose(yaw + pull / MID, wantPos, wantLook, bob, lookSide);
     wantLook.addScaledVector(tmp.set(Math.cos(yaw), 0, Math.sin(yaw)), -hd * pxS * .5); wantLook.y -= pyS * .45;
     shared.uAmb.value = damp(shared.uAmb.value, WALL_AMB, 2, dt);
     kPos = damp(kPos, 8, .9, dt);
   } else if (mode === 'focus') {
     const c = closeUp(focusW);
     fovTarget = c.fov;
-    // move the mouse and you lean, so frame, wall and neighbours shift against each other
-    const lean = pxS * .42;
-    wantPos.copy(c.pos).addScaledVector(c.T, lean); wantPos.y += -pyS * .14;
-    wantLook.copy(c.look).addScaledVector(c.T, lean * .12);
+    // the view holds still, so it stays perfectly sharp; only a finger or a drag pulls it along
+    wantPos.copy(c.pos).addScaledVector(c.T, pull * .5);
+    wantLook.copy(c.look).addScaledVector(c.T, pull * .5);
     shared.uAmb.value = damp(shared.uAmb.value, WALL_AMB * .8, 1.6, dt);
     kPos = damp(kPos, 2.8, .5, dt);
   }
@@ -1916,7 +1921,7 @@ function frame(now) {
   const moved = camPos.distanceToSquared(lastCam) + camLook.distanceToSquared(lastLook) + Math.abs(camera.fov - lastFov) * .01;
   lastCam.copy(camPos); lastLook.copy(camLook); lastFov = camera.fov;
   if (moved > 2e-7 || melt > 0 || mode === 'intro') lastMove = now;
-  resting = now - lastMove > 140;
+  resting = now - lastMove > 90;
   if (!resting) { render(); govern(now); return; }
   if (Math.abs(shared.uAmb.value - lastAmb) > .0004 || hoverW !== lastHover) shots = Math.min(shots, 6);
   lastAmb = shared.uAmb.value; lastHover = hoverW;

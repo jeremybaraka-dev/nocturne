@@ -21,7 +21,7 @@
 <link rel="preconnect" href="https://upload.wikimedia.org" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400;1,500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=74">
+<link rel="stylesheet" href="style.css?v=82">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
@@ -34,7 +34,7 @@
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/environments/RoomEnvironment.js" crossorigin>
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/postprocessing/Pass.js" crossorigin>
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/utils/BufferGeometryUtils.js" crossorigin>
-<link rel="modulepreload" href="js/main.js?v=72">
+<link rel="modulepreload" href="js/main.js?v=82">
 <link rel="modulepreload" href="js/works.js?v=71">
 <link rel="modulepreload" href="js/audio.js?v=50">
 <link rel="modulepreload" href="js/ornament.js?v=60">
@@ -150,7 +150,7 @@
     <p class="p-meta"><span id="p-wing"></span><span id="p-count"></span></p>
     <h2 id="p-title"></h2>
     <p class="p-artist"><span id="p-artist"></span><span id="p-life"></span></p>
-    <dl class="p-facts">
+    <dl class="p-facts" id="p-facts">
       <div><dt>Date</dt><dd id="p-year"></dd></div>
       <div><dt>Size</dt><dd id="p-size"></dd></div>
       <div><dt>Medium</dt><dd id="p-medium"></dd></div>
@@ -159,6 +159,7 @@
     <div class="p-tabs" role="tablist" aria-label="About this painting">
       <button role="tab" id="t-story" aria-selected="true" aria-controls="p-story">The meaning</button>
       <button role="tab" id="t-look" aria-selected="false" aria-controls="p-look">Look closer</button>
+      <button role="tab" id="t-facts" class="tab-m" aria-selected="false" aria-controls="p-facts">Details</button>
     </div>
     <div class="p-body">
       <p id="p-story" role="tabpanel" aria-labelledby="t-story"></p>
@@ -261,6 +262,6 @@
 
 <noscript><p class="nojs">Nocturne needs JavaScript and WebGL to open its doors.</p></noscript>
 
-<script type="module" src="js/main.js?v=72"></script>
+<script type="module" src="js/main.js?v=82"></script>
 </body>
 </html>
