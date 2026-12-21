@@ -249,10 +249,10 @@ body:not(.landed) #brand-word { opacity: 0; }
 /* ───────── Painting card ─────────
    compact: everything important at a glance, no scrolling */
 #panel {
-  position: fixed; z-index: 12; top: 92px; right: 18px; bottom: 18px; width: var(--panel-w);
+  position: fixed; z-index: 12; top: 92px; left: 18px; bottom: 18px; width: var(--panel-w);
   display: flex; align-items: center; pointer-events: none;
-  opacity: 0; transform: translateX(30px);
-  transition: opacity .6s ease, transform .8s var(--ease);
+  opacity: 0; transform: translateX(-30px);
+  transition: opacity .8s ease .15s, transform 1.1s var(--ease) .1s;
 }
 body.focus #panel { opacity: 1; transform: none; }
 body.focus #panel .pcard { pointer-events: auto; }
@@ -346,26 +346,32 @@ body.indexing #bottom { opacity: 0; pointer-events: none; }
 
 /* ───────── Zoom ───────── */
 #zoom {
-  position: fixed; inset: 0; z-index: 20; background: #050507;
-  opacity: 0; pointer-events: none; transition: opacity .6s ease;
+  position: fixed; inset: 0; z-index: 20;
+  background: radial-gradient(90% 80% at 50% 45%, rgba(247,243,235,.9), rgba(229,221,206,.86));     /* bright as the gallery walls, the hall softly out of focus behind */
+  backdrop-filter: blur(22px) saturate(1.1); -webkit-backdrop-filter: blur(22px) saturate(1.1);
+  opacity: 0; pointer-events: none; transition: opacity .7s ease;
 }
 body.zooming #zoom { opacity: 1; pointer-events: auto; }
 #zoom-stage { position: absolute; inset: 0; overflow: hidden; cursor: grab; touch-action: none; }
 #zoom-stage.drag { cursor: grabbing; }
-#zoom-img { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; max-width: none; box-shadow: 0 30px 80px rgba(0,0,0,.8); }
+#zoom-img { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; max-width: none; box-shadow: 0 26px 60px rgba(60,42,18,.38), 0 2px 8px rgba(60,42,18,.25); }
 .zoom-ui {
   position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;
-  padding: 18px clamp(16px, 3vw, 36px); background: linear-gradient(rgba(5,5,7,0), rgba(5,5,7,.85));
+  padding: 18px clamp(16px, 3vw, 36px); background: linear-gradient(rgba(240,234,223,0), rgba(240,234,223,.94) 45%);
 }
-.zoom-title { margin: 0; color: var(--ivory-dim); font-size: 14px; }
-.zoom-title em { font: italic 500 22px/1 var(--serif); color: var(--ivory); margin-right: 8px; }
+.zoom-title { margin: 0; color: #6d6151; font-size: 14px; }
+.zoom-title em { font: italic 500 22px/1 var(--serif); color: #17130f; margin-right: 8px; }
 .zoom-tools { display: flex; align-items: center; gap: 10px; }
 .zoom-tools .ghost { margin-left: 8px; }
 #z-level { width: 56px; text-align: center; font-size: 13px; color: var(--ivory-dim); font-variant-numeric: tabular-nums; }
-.zoom-mini { position: absolute; top: 20px; right: 20px; width: 140px; border: 1px solid var(--ivory-faint); background: #000; opacity: .9; }
-.zoom-mini img { display: block; width: 100%; opacity: .55; }
-#zoom-mini-box { position: absolute; border: 1.5px solid var(--gilt-hi); box-shadow: 0 0 0 999px rgba(0,0,0,.25); }
-.zoom-loading { position: absolute; top: 24px; left: 50%; transform: translateX(-50%); margin: 0; font: italic 18px var(--serif); color: var(--ivory-dim); transition: opacity .4s; }
+.zoom-mini { position: absolute; top: 20px; right: 20px; width: 140px; border: 1px solid rgba(120,90,40,.45); background: #efe9dd; box-shadow: 0 8px 24px rgba(60,42,18,.2); }
+.zoom-mini img { display: block; width: 100%; opacity: .8; }
+#zoom-mini-box { position: absolute; border: 1.5px solid #a57a2c; box-shadow: 0 0 0 999px rgba(247,243,235,.45); }
+.zoom-loading { position: absolute; top: 24px; left: 50%; transform: translateX(-50%); margin: 0; font: italic 18px var(--serif); color: #6d6151; transition: opacity .4s; }
+#zoom .round, #zoom .ghost { background: rgba(255,253,248,.85); color: #17130f; border: 1px solid rgba(120,90,40,.35); }
+#zoom .round:hover, #zoom .ghost:hover { background: #fff; border-color: #a57a2c; }
+#zoom kbd { color: #6d6151; border-color: rgba(120,90,40,.35); }
+#z-level { color: #6d6151; }
 .zoom-loading.done { opacity: 0; }
 
 .nojs { position: fixed; inset: 0; display: grid; place-items: center; font: italic 28px var(--serif); }

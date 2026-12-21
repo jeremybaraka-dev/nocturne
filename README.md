@@ -1,6 +1,6 @@
 # Nocturne
 
-A night gallery you can walk through in the browser, for paintings that mean more than they show. Fifty-seven public-domain works, from *Stańczyk* and the *Allegory of Satan* to *The Last Supper*, hang along both walls of a curving, lamp-lit hall. They are grouped by idea: Good & Evil, Faith & Doubt, Death & Time, and Power & Ruin. The tour goes out along one wall and back along the other, so the art is always on your left and the next painting is always to the right. Step up to any painting to read what it means and find the detail that gives it away, then inspect every brushstroke in a zoomable high-resolution view.
+A night gallery you can walk through in the browser, for paintings that mean more than they show. Fifty-seven public-domain works, from *Stańczyk* and the *Allegory of Satan* to *The Last Supper*, hang along the outer wall of a curving, lamp-lit hall; opposite them, tall arched windows look out on a moonlit sea. They are grouped by idea: Good & Evil, Faith & Doubt, Death & Time, and Power & Ruin. The art is always on your left as you walk, so the next painting is always to the right. Step up to any painting to read what it means and find the detail that gives it away, then inspect every brushstroke in a zoomable high-resolution view.
 
 ## Run it
 
@@ -39,9 +39,9 @@ It holds up under a crowd because there is no server code at all. The page, styl
 
 ## On phones
 
-A narrow screen cannot hold both walls, so phones get their own hall:
+A narrow screen cannot hold the whole hall, so phones get their own version:
 
-- every painting hangs on one wall, in a lower, more intimate hall, and the camera looks along it at three-quarters, so the current painting sits just left of centre and the next ones recede to the right
+- a lower, more intimate hall, and the camera looks along it at three-quarters, so the current painting sits just left of centre and the next ones recede to the right
 - the camera steps back for wide works, and the close-up lens widens just enough for large paintings to fit above the card
 - a full-width header with an index button and a menu of the four wings; a centred caption with "Step closer", round arrows and the timeline
 - swipe left or up to walk on, tap a painting to step closer, drag the card down to step back
@@ -61,6 +61,7 @@ To preview the phone hall on a desktop browser, add `?mobile` to the address and
 | `style.css` | All styling, including the phone layout |
 | `js/main.js` | The hall, camera, input, loader and interface |
 | `js/works.js` | The collection: titles, artists, dates, meanings and image sources |
+| `js/windows.js` | The window wall: moonlit sky and sea, surrounds, urns and benches |
 | `js/ornament.js` | The damask, frieze, coffers and frame carving, all drawn in code |
 | `js/audio.js` | The synthesised light-switch sounds |
 
