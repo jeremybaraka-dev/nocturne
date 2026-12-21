@@ -1,4 +1,4 @@
-# Nocturne
+# Jeremy's Gallery
 
 A night gallery you can walk through in the browser, for paintings that mean more than they show. Sixty public-domain works, from *Stańczyk* and the *Allegory of Satan* to *The Last Supper*, hang along the outer wall of a curving, lamp-lit hall; opposite them, tall arched windows look out on a moonlit sea. They are grouped by idea: Good & Evil, Faith & Doubt, Death & Time, and Power & Ruin. The art is always on your left as you walk, so the next painting is always to the right. Step up to any painting to read what it means and find the detail that gives it away, then inspect every brushstroke in a zoomable high-resolution view.
 

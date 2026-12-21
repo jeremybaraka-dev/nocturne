@@ -1931,11 +1931,15 @@ function finishLoader() {
   setTimeout(() => { clearInterval(cycTimer); const mona = works.find(w => w.work.id === 'mona'); ldImg.src = img(mona.work, 500); ldTitle.textContent = 'Welcome'; }, 150);
   setTimeout(() => ld.classList.add('closing'), 520);
   setTimeout(() => {
-    // glide the joined name into the wordmark in the header
-    const word = $('#ld-word'), from = word.getBoundingClientRect(), to = $('#brand-word').getBoundingClientRect();
-    const s = to.width / from.width;
-    const dx = (to.left + to.width / 2) - (from.left + from.width / 2), dy = (to.top + to.height / 2) - (from.top + from.height / 2);
-    word.style.transform = `translate(${dx}px, ${dy}px) scale(${s})`;
+    // each word of the name glides to its own place in the header, whether the two stand side by side or stacked
+    const name = $('#brand-word').firstChild, gap = name.data.indexOf(' '), rest = new DOMMatrix(getComputedStyle($('#top')).transform).m42;
+    const moves = [...ld.querySelectorAll('.ld-half')].map((h, i) => {
+      const r = document.createRange(); r.setStart(name, i ? gap + 1 : 0); r.setEnd(name, i ? name.length : gap);
+      const from = h.getBoundingClientRect(), to = r.getBoundingClientRect();
+      return [h, `translate(${to.left + to.width / 2 - from.left - from.width / 2}px, ${to.top - rest + to.height / 2 - from.top - from.height / 2}px) scale(${to.width / from.width})`];
+    });
+    ld.classList.add('gliding'); void ld.offsetWidth;                  // the entrance animation lets go of the words
+    for (const [h, t] of moves) h.style.transform = t;
     ld.classList.add('leaving');
     startIntro();
     setTimeout(() => body.classList.add('landed'), 1150);
