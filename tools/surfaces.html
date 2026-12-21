@@ -1,0 +1,76 @@
+<!doctype html><meta charset="utf-8"><title>Nocturne: painting the materials</title>
+<style>body{margin:0;background:#222;color:#ddd;font:14px system-ui}canvas{max-width:100%;display:block}</style>
+<!-- Paints assets/surfaces.webp: every material of the hall as grey tiles on one sheet (see js/surface.js for the layout).
+     Open it from a local server and press "Save the sheet". Not used by the site itself. -->
+<p id="s" style="padding:8px">painting…</p><button id="b" disabled>Save the sheet</button>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
+<script type="module">
+import * as THREE from 'three';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { TILES, SHEET } from '../js/surface.js';
+const NOISE = `
+  precision highp float; varying vec2 vUv;
+  float h(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+  // smooth noise that repeats after 'per' cells, so every tile meets itself
+  float n(vec2 p, vec2 per, float s) { vec2 i = floor(p), f = p - i; f = f * f * f * (f * (f * 6. - 15.) + 10.);
+    vec2 a = mod(i, per), b = mod(i + 1., per);
+    return mix(mix(h(a + s), h(vec2(b.x, a.y) + s), f.x), mix(h(vec2(a.x, b.y) + s), h(b + s), f.x), f.y); }
+  float f(vec2 uv, vec2 per, int oct, float s) { float v = 0., a = .5; for (int i = 0; i < oct; i++) { v += a * n(uv * per, per, s); per *= 2.; a *= .5; s += 17.; } return v; }
+  // one family of veins: lines that wander, thicken, thin out and break off
+  float vein(vec2 uv, vec2 dir, float warp, float s, float w0, float w1, float some) {
+    float w = f(uv, vec2(2.), 6, s) - .5 + .16 * (f(uv, vec2(13.), 4, s + 41.) - .5);
+    float d = abs(fract(dot(uv, dir) + w * warp + .37) - .5), wd = mix(w0, w1, pow(n(uv * 6., vec2(6.), s + 71.), 3.));
+    return exp(-d / wd) * smoothstep(some, some + .3, n(uv * 4., vec2(4.), s + 93.)); }
+`;
+// every tile is one grey value
+const PAINT = {
+  nero: `float v = max(vein(uv, vec2(1., 1.), .95, 3., .0013, .012, .16), .8 * vein(uv, vec2(-1., 2.), .85, 29., .0011, .008, .2));
+    v = max(v, max(.62 * vein(uv, vec2(2., -1.), 1.1, 57., .001, .005, .2), .46 * vein(uv, vec2(3., 2.), 1.3, 101., .001, .0035, .24)));
+    v = max(v, .4 * vein(uv, vec2(-2., 3.), 1.2, 137., .0009, .003, .2)); return v;`,
+  carrara: `vec2 q = uv + .07 * vec2(f(uv, vec2(3.), 4, 5.), f(uv, vec2(3.), 4, 15.));
+    float cloud = smoothstep(.34, .76, f(q, vec2(2., 3.), 7, 23.));
+    float soft = max(vein(uv, vec2(1., 2.), .9, 43., .022, .07, .2), max(.75 * vein(uv, vec2(-1., 2.), 1., 61., .016, .05, .28), .6 * vein(uv, vec2(2., 3.), 1.1, 113., .012, .04, .3)));
+    float crisp = max(vein(uv, vec2(1., 2.), .9, 43., .0014, .010, .26), max(.7 * vein(uv, vec2(-1., 2.), 1., 61., .0011, .008, .32), max(.5 * vein(uv, vec2(2., 3.), 1.1, 113., .0009, .005, .32), .4 * vein(uv, vec2(3., -1.), 1.3, 151., .0008, .004, .36))));
+    float c = (1. - .13 * cloud) * (.985 + .03 * n(uv * 230., vec2(230.), 3.)); c = mix(c, .6, soft * .46); return mix(c, .25, crisp * .68);`,
+  // silk woven with the uneven threads of hand-spun yarn
+  silk: `float weft = n(uv * vec2(5., 128.), vec2(5., 128.), 7.), slub = pow(n(uv * vec2(4., 64.), vec2(4., 64.), 19.), 5.), warp = n(uv * vec2(150., 9.), vec2(150., 9.), 37.);
+    return (weft * .5 + slub * .9 + warp * .34) / 1.5;`,
+  // hand-finished plaster: the sweep of the trowel and a few pinholes
+  plaster: `vec2 w = uv + .05 * vec2(n(uv * 4., vec2(4.), 3.), n(uv * 4., vec2(4.), 13.));
+    float pit = smoothstep(.83, .93, n(uv * 74., vec2(74.), 61.)) * smoothstep(.45, .65, n(uv * 9., vec2(9.), 67.));
+    return .12 + .8 * (f(w, vec2(5., 13.), 5, 27.) * .86 + .14 * n(uv * 120., vec2(120.), 71.) - .3 * pit);`,
+  // a painter's canvas
+  linen: `vec2 p = uv * 64. + .5 * (vec2(n(uv * 20., vec2(20.), 3.), n(uv * 20., vec2(20.), 13.)) - .5), c = floor(p), t = abs(sin(p * 3.14159265));
+    float over = mod(c.x + c.y, 2.); return mix(t.x * .55 + t.y * .3, t.y * .55 + t.x * .3, over) * (.75 + .5 * h(vec2(mod(over > .5 ? c.y : c.x, 64.), over)));`,
+  // gold leaf laid edge over edge: tone, where the red clay shows through, how dull it is
+  leafTone: `vec2 g = uv * 5. + .22 * (vec2(f(uv, vec2(7.), 3, 3.), f(uv, vec2(7.), 3, 9.)) - .5), id = mod(floor(g), 5.), e = fract(g); float lap = min(e.x, e.y);
+    return .5 + .3 * (h(id + 5.) - .5) + .55 * (f(uv, vec2(9.), 6, 21.) - .5) + .13 * smoothstep(.07, .05, lap);`,
+  leafWear: `vec2 g = uv * 5. + .22 * (vec2(f(uv, vec2(7.), 3, 3.), f(uv, vec2(7.), 3, 9.)) - .5), e = fract(g); float lap = min(e.x, e.y), rub = f(uv + .05 * (vec2(f(uv, vec2(19.), 4, 81.), f(uv, vec2(19.), 4, 87.)) - .5) + .02 * (vec2(f(uv, vec2(61.), 3, 91.), f(uv, vec2(61.), 3, 97.)) - .5), vec2(17.), 6, 33.);
+    return clamp(smoothstep(.6, .74, rub) * .7 + smoothstep(.045, .0, lap) * smoothstep(.44, .62, rub), 0., 1.);`,
+  leafDull: `return f(uv, vec2(11.), 6, 45.) * .75 + .25 * n(uv * vec2(12., 190.), vec2(12., 190.), 55.);`,
+  // age cracks in old varnish
+  crack: `vec2 p = uv * 13. + .8 * (vec2(f(uv, vec2(8.), 4, 31.), f(uv, vec2(8.), 4, 37.)) - .5), i = floor(p), q = p - i; float a = 9., b = 9.;
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 o = vec2(float(x), float(y)), c = mod(i + o, 13.), v = o + .15 + .7 * vec2(h(c + 3.), h(c + 47.)) - q; float d = length(v); if (d < a) { b = a; a = d; } else if (d < b) b = d; }
+    return smoothstep(.05, .0, b - a) * smoothstep(.38, .62, n(uv * 5., vec2(5.), 73.));`,
+  smear: `return f(uv, vec2(5., 7.), 5, 77.) * .7 + n(uv * vec2(9., 160.), vec2(9., 160.), 5.) * .3;`,
+  cloud: `return f(uv, vec2(3.), 6, 31.);`,
+  bolt: `return f(uv, vec2(3., 5.), 5, 51.);`,
+  tone: `return f(uv, vec2(3.), 6, 91.);`,
+  // velvet: the pile lies one way here and another there, as if a hand had passed over it
+  pile: `vec2 q = uv + .16 * vec2(f(uv, vec2(3.), 4, 3.), f(uv, vec2(3.), 4, 23.)); return smoothstep(.36, .64, f(q, vec2(4., 3.), 4, 41.)) * .7 + .3 * f(uv, vec2(13.), 4, 47.);`,
+  fibre: `return n(uv * 64., vec2(64.), 7.) * .55 + n(uv * vec2(40., 110.), vec2(40., 110.), 17.) * .45;`,
+  drag: `return f(uv, vec2(8., 34.), 4, 83.);`,
+};
+const r = new THREE.WebGLRenderer(); r.outputColorSpace = THREE.LinearSRGBColorSpace;
+const sheet = document.createElement('canvas'); [sheet.width, sheet.height] = SHEET; const x = sheet.getContext('2d'); document.body.append(sheet);
+for (const [name, [px, py, N]] of Object.entries(TILES)) {
+  document.querySelector('#s').textContent = 'painting ' + name; await new Promise(q => setTimeout(q, 30));
+  r.setSize(N, N, false);
+  // four samples a pixel
+  const q = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { uN: { value: N } }, vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+    fragmentShader: NOISE + `uniform float uN; float paint(vec2 uv) { ${PAINT[name]} } void main() { float v = 0.; for (int i = 0; i < 4; i++) v += paint(vUv + (vec2(mod(float(i), 2.), floor(float(i) * .5)) - .5) * .5 / uN); gl_FragColor = vec4(vec3(v * .25), 1.); }`, depthTest: false, toneMapped: false }));
+  q.render(r); x.drawImage(r.domElement, px, py); q.material.dispose();
+}
+window.sheet = sheet; window.done = true; document.querySelector('#s').textContent = 'done';
+const b = document.querySelector('#b'); b.disabled = false; b.onclick = () => sheet.toBlob(o => { const a = document.createElement('a'); a.href = URL.createObjectURL(o); a.download = 'surfaces.webp'; a.click(); }, 'image/webp', .84);
+</script>

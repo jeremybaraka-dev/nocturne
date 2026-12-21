@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WORKS, WINGS, img, source } from './works.js?v=71';
-import { layoutBays, BAY_GLSL, buildWindows } from './windows.js?v=71';
+import { layoutBays, BAY_GLSL, buildWindows } from './windows.js?v=119';
 import { buildNight, MOONS } from './night.js?v=64';
-import { furnish } from './furniture.js?v=71';
+import { furnish } from './furniture.js?v=119';
 import { Sound } from './audio.js?v=50';
+import { makeSurfaces, hallLight } from './surface.js?v=119';
 import { damaskTexture, friezeTexture, cofferTexture, carving, REPEAT } from './ornament.js?v=60';
 
 const $ = s => document.querySelector(s);
@@ -33,21 +33,23 @@ try {
 // phones and tablets get a lighter renderer: fewer pixels, less multisampling, a smaller reflection
 const MOBILE = /[?&]mobile\b/.test(location.search) || matchMedia('(pointer: coarse)').matches || innerWidth < 760;
 const DPR = Math.min(devicePixelRatio, MOBILE ? 1.8 : 1.75);
-const REFL = MOBILE ? .35 : .5;
+const REFL = MOBILE ? .46 : .5;
 renderer.setPixelRatio(DPR);
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.NeutralToneMapping;
 
 const scene = new THREE.Scene();
 let resting = false;                                               // standing still, drawing the fine picture
-function lightRoom() { const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), .04).texture; pm.dispose(); }
+function lightRoom() { const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(hallLight(), .012).texture; pm.dispose(); }
 // If the graphics card resets (sleep, driver update, memory pressure), three.js uploads the scene again,
 // but light that was rendered on the card is gone: render it once more.
-canvas.addEventListener('webglcontextrestored', () => setTimeout(() => { lightRoom(); night.paint(); restart(); }));
+canvas.addEventListener('webglcontextrestored', () => setTimeout(() => { lightRoom(); for (const w of works) for (const f of w.mats) f.m.envMap = scene.environment; surfaces.paint(); night.paint(); restart(); }));
 scene.background = new THREE.Color(0x050507);
 const camera = new THREE.PerspectiveCamera(56, innerWidth / innerHeight, .05, 160);
 camera.layers.enable(1);                                            // layer 1: things left out of the floor's reflection
 lightRoom();
+let surfacesIn = false;                                            // the loader waits for the materials too
+const surfaces = makeSurfaces(renderer, 'assets/surfaces.webp?v=119', () => { surfacesIn = true; restart(); loadProgress(share()); });
 
 /* ───────────────────────── Layout ───────────────────────── */
 // A ring-shaped hallway. Paintings hang on both walls; you walk down the middle.
@@ -152,8 +154,6 @@ const LAMP_GLSL = /* glsl */`
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
     return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
-  float fbm(vec2 p) { float v = 0., a = .5; for (int i = 0; i < 5; i++) { v += a * noise(p); p = p * 2.03 + 17.1; a *= .5; } return v; }
-  float fbm3(vec2 p) { return noise(p) * .54 + noise(p * 2.03 + 17.1) * .28 + noise(p * 4.1 + 5.7) * .15; }
   float arcDx(float ang, float th, float r) { float d = ang - th; d -= 2. * PI * floor((d + PI) / (2. * PI)); return d * r; }
   // a line of half-width w around d == 0 that stays smooth at any distance
   float aaLine(float d, float w) { float f = fwidth(d) + 1e-5; return (1. - smoothstep(w - f, w + f, abs(d))) * clamp(w / f, 0., 1.); }
@@ -195,42 +195,50 @@ const Y_RAIL = H - (MOBILE ? 1.32 : 1.72), FR_H = MOBILE ? .44 : .56, Y_FR = Y_R
 const DAM_H = (Y_RAIL - .18) / (MOBILE ? 3 : 4), DAM_W = DAM_H / 1.5;
 const damask = { value: damaskTexture(MOBILE ? 512 : 1024, 6) };
 const frieze = { value: friezeTexture(MOBILE ? 1024 : 2048, 6) };
-const WALL_VS = `varying vec3 vW; varying vec2 vD; varying float vF; uniform float uRep, uRepF;
-  void main(){ vec4 w = modelMatrix * vec4(position,1.); vW = w.xyz; vF = uv.x * uRepF; vD = vec2(uv.x * uRep, (w.y - .18) / ${DAM_H.toFixed(5)}); gl_Position = projectionMatrix * viewMatrix * w; }`;
+const WALL_VS = `varying vec3 vW; varying vec2 vD, vC; varying float vF; uniform float uRep, uRepF, uRepC;
+  void main(){ vec4 w = modelMatrix * vec4(position,1.); vW = w.xyz; vF = uv.x * uRepF; vC = vec2(uv.x * uRepC, w.y / .62); vD = vec2(uv.x * uRep, (w.y - .18) / ${DAM_H.toFixed(5)}); gl_Position = projectionMatrix * viewMatrix * w; }`;
 const uBay = { value: bays.tex };
 function wallMaterial(inner) {
   return new THREE.ShaderMaterial({
     side: inner ? THREE.FrontSide : THREE.BackSide,
-    uniforms: Object.assign({ uDam: damask, uRep: { value: Math.round(TAU * (inner ? RI : R) / DAM_W) }, uBay, uFri: frieze, uRepF: { value: Math.round(TAU * (inner ? RI : R) / (FR_H * 4)) } }, shared), vertexShader: WALL_VS,
+    uniforms: Object.assign({ uDam: damask, uSilk: surfaces.silk, uPlas: surfaces.plaster, uRepC: { value: Math.round(TAU * (inner ? RI : R) / .62) }, uRep: { value: Math.round(TAU * (inner ? RI : R) / DAM_W) }, uBay, uFri: frieze, uRepF: { value: Math.round(TAU * (inner ? RI : R) / (FR_H * 4)) } }, shared), vertexShader: WALL_VS,
     fragmentShader: LAMP_GLSL + /* glsl */`
-      varying vec3 vW; varying vec2 vD; varying float vF; uniform sampler2D uDam, uFri;
+      varying vec3 vW; varying vec2 vD, vC; varying float vF; uniform sampler2D uDam, uFri, uSilk, uPlas;
       ${BAY_GLSL(bays.win)}
       void main() {
         float ang = atan(vW.x, -vW.z), y = vW.y;
         ${inner ? 'if (opening(bayX(ang, uRI), y)) discard;' : ''}
         float rr = ${inner ? 'uRI' : 'uR'};
         float light = 0.;
+        // the eye and the lamps as the cloth sees them: x along the wall, y up, z out into the hall
+        vec3 rad = normalize(vec3(vW.x, 0., vW.z)), see = normalize(cameraPosition - vW);
+        see = vec3(dot(see, vec3(-rad.z, 0., rad.x)), see.y, dot(see, rad) * ${inner ? '1.' : '-1.'});
+        vec2 satin = vec2(0.);                                                                  // the shine of upright threads, and of level ones
         vec4 near = nearest(ang, ${inner ? 1 : 0});
         for (int k = 0; k < 4; k++) {
           int i = int(near[k]); if (i < 0) continue;
           float I = uI[i]; if (I < .001) continue;
           vec4 L = uL[i];
           float dx = arcDx(ang, L.x, rr); if (abs(dx) > L.z * 3.5) continue;
-          light += I * pool(dx, y - L.y, L);
+          float p = I * pool(dx, y - L.y, L); light += p;
+          vec3 hv = normalize(normalize(vec3(-dx, uH - .45 - y, 2.1)) + see); vec2 q = 1. - hv.xy * hv.xy; q *= q; q *= q; satin += p * q.yx * q.yx;
         }
         vec3 alb = vec3(.905, .898, .884);
-        float n = noise(vec2(ang * rr * 4., y * 4.)) * .6 + noise(vec2(ang * rr * 29., y * 29.)) * .4;
-        alb *= .988 + n * .024;
-        float zone = smoothstep(.2, .23, y) * smoothstep(${(Y_RAIL - .02).toFixed(3)}, ${(Y_RAIL - .05).toFixed(3)}, y);
+        vec4 silk = texture2D(uSilk, vC), plas = texture2D(uPlas, vC * .5);
+        float zone = step(.2, y) * smoothstep(${(Y_RAIL - .02).toFixed(3)}, ${(Y_RAIL - .05).toFixed(3)}, y);
         float dm = texture2D(uDam, vD).r;
         // the lamps hang above, so the upper edge of the relief catches light and the lower edge falls into shade
         float edge = texture2D(uDam, vD - vec2(0., .0045)).r - texture2D(uDam, vD + vec2(0., .0045)).r;
-        alb = mix(alb, alb * vec3(.892, .866, .834), dm * zone);
-        alb += edge * zone * vec3(.05, .049, .046);
-        float sk = step(y, .17);
-        alb = mix(alb, vec3(.93, .925, .91), sk);
-        alb *= 1. - .75 * aaLine(y - .177, .006) - .6 * aaLine(y, .014);
-        alb += vec3(.08) * aaLine(y - .165, .003);
+        // silk damask: the ground is woven with upright threads and the pattern with level ones, so each shines when the other is dull
+        vec3 hd = normalize(vec3(0., .75, .66) + see); vec2 sky = 1. - hd.xy * hd.xy; sky *= sky; sky *= sky;
+        satin = satin + sky.yx * uAmb * .8;
+        float shine = mix(satin.x, satin.y * .62, dm);
+        alb = mix(alb, alb * vec3(.885, .86, .828), dm * zone);
+        alb += edge * zone * vec3(.07, .067, .062);
+        alb *= 1. + zone * ((silk.g - .5) * .30 + (silk.r - .5) * .10 + (silk.a - .5) * .07 + (silk.b - .5) * .05);
+        alb += zone * vec3(.10, .096, .088) * (shine - .42) * (.7 + .6 * silk.b);
+        // above the rail and behind it, plaster smoothed by hand
+        alb *= 1. + (1. - zone) * ((plas.g - .5) * .24 + (plas.r - .5) * .12 + (plas.a - .5) * .08);
         // the frieze, its ground a shade warmer than the wall so the white swags stand out
         float inF = smoothstep(${Y_FR.toFixed(3)}, ${(Y_FR + .008).toFixed(3)}, y) * smoothstep(${(Y_FR + FR_H).toFixed(3)}, ${(Y_FR + FR_H - .008).toFixed(3)}, y);
         vec2 uf = vec2(${inner ? '-' : ''}vF, (y - ${Y_FR.toFixed(3)}) / ${FR_H.toFixed(3)});
@@ -238,7 +246,7 @@ function wallMaterial(inner) {
         float lift = texture2D(uFri, uf - vec2(0., .014)).r - texture2D(uFri, uf + vec2(0., .014)).r;
         vec3 ground = vec3(.74, .705, .635), gold = vec3(.74, .575, .315);
         alb = mix(alb, mix(ground, vec3(.95, .94, .915), smoothstep(.1, .5, fz.r)) + lift * .13, inF);
-        alb = mix(alb, gold * (.85 + lift * .9), inF * smoothstep(.35, .7, fz.g));
+        alb = mix(alb, gold * (.85 + lift * .9) * (.72 + .56 * plas.a), inF * smoothstep(.35, .7, fz.g));
         // gilded fillets under and over it
         float fil = aaLine(y - ${Y_RAIL.toFixed(3)}, .016) + aaLine(y - ${(Y_FR + FR_H + .02).toFixed(3)}, .012);
         alb = mix(alb, gold * (1.05 - .35 * step(y, ${Y_RAIL.toFixed(3)})), clamp(fil, 0., 1.));
@@ -246,7 +254,7 @@ function wallMaterial(inner) {
         float grad = (.66 + .34 * smoothstep(0., 1.8, y)) * (1. - .28 * smoothstep(2.8, uH - .9, y));
         float cove = smoothstep(uH - 1.6, uH - .05, y) * .5;
         float glow = step(${(Y_COR + .3).toFixed(3)}, y) * exp(-(y - ${(Y_COR + .3).toFixed(3)}) * 2.6);           // light hidden behind the cornice
-        float ao = mix(.6, 1., smoothstep(0., .45, y));
+        float ao = mix(.52, 1., smoothstep(.2, .5, y));
         vec3 col = alb * (vec3(1., .985, .952) * uAmb * (grad + cove * .55) + vec3(1., .84, .62) * uAmb * glow * .5 + vec3(1., .87, .71) * light * .58) * ao;
         gl_FragColor = vec4(col, 1.);
         #include <tonemapping_fragment>
@@ -260,9 +268,25 @@ function wallMaterial(inner) {
   scene.add(new THREE.Mesh(outer, wallMaterial(false)), new THREE.Mesh(inner, wallMaterial(true)));
 }
 
-const windows = buildWindows({ scene, P, RI, shared, layout: bays, tall: !MOBILE });
+const windows = buildWindows({ scene, P, RI, shared, layout: bays, tall: !MOBILE, surfaces });
 const night = buildNight({ scene, renderer, P, RI, shared, bays, tall: !MOBILE });
-const interior = furnish({ scene, P, RI, bays: bays.bays, piers: bays.piers, tall: !MOBILE, aniso: 6, chunks: night.chunks });
+furnish({ scene, P, RI, bays: bays.bays, piers: bays.piers, tall: !MOBILE, surfaces, chunks: night.chunks });
+
+// the skirting: a tall base of white marble with a moulded top, running round both walls
+{
+  const prof = [[.05, 0], [.05, .165], [.046, .171], [.046, .176], [.04, .186], [.028, .197], [.021, .211], [.021, .218], [.027, .223], [.027, .234], [.02, .241], [0, .243]], N = MOBILE ? 240 : 420;
+  const pos = [], nor = [], col = [], idx = [];
+  for (const [rr, sg] of [[R, -1], [RI, 1]]) prof.slice(0, -1).forEach(([p0, y0], j) => {
+    const [p1, y1] = prof[j + 1], l = Math.hypot(p1 - p0, y1 - y0), nr = sg * (y1 - y0) / l, ny = -(p1 - p0) / l, b = pos.length / 3;
+    for (let i = 0; i <= N; i++) { const a = i / N * TAU, s = Math.sin(a), c = -Math.cos(a);
+      for (const [p, y] of [[p0, y0], [p1, y1]]) { pos.push(s * (rr + sg * p), y, c * (rr + sg * p)); nor.push(s * nr, ny, c * nr); const k = .55 + .45 * Math.min(1, y / .1); col.push(k, k, k); }
+      if (i < N) { const q = b + i * 2; if (sg > 0) idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); else idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); } }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx);
+  const m = surfaces.marble(new THREE.MeshStandardMaterial({ color: 0xbfc1c5, roughness: .2, metalness: 0, vertexColors: true }), .9);
+  scene.add(new THREE.Mesh(g, m));
+}
 
 // the cornice: a moulding that really projects, turned round both walls, with dentils and two gilded beads
 {
@@ -281,19 +305,20 @@ const interior = furnish({ scene, P, RI, bays: bays.bays, piers: bays.piers, tal
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('nrm', new THREE.Float32BufferAttribute(nor, 2)); g.setAttribute('kind', new THREE.Float32BufferAttribute(kind, 1));
     g.setIndex(idx);
     scene.add(new THREE.Mesh(g, new THREE.ShaderMaterial({
-      side: THREE.DoubleSide, uniforms: { uAmb: shared.uAmb, uSg: { value: sg } },
+      side: THREE.DoubleSide, uniforms: { uAmb: shared.uAmb, uSg: { value: sg }, uPlas: surfaces.plaster, uLeaf: surfaces.leaf },
       vertexShader: `attribute vec2 nrm; attribute float kind; varying vec2 vN; varying float vK; varying vec3 vW;
         void main(){ vN = nrm; vK = kind; vW = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`,
-      fragmentShader: `uniform float uAmb, uSg; varying vec2 vN; varying float vK; varying vec3 vW;
+      fragmentShader: `uniform float uAmb, uSg; uniform sampler2D uPlas, uLeaf; varying vec2 vN; varying float vK; varying vec3 vW;
         void main(){
           float arc = atan(vW.x, -vW.z) * ${rr.toFixed(3)};
           float lit = .66 + .3 * (vN.x * uSg) + .22 * vN.y;             // faces turned to the hall and up are lighter
-          vec3 col = vec3(.93, .915, .885) * lit;
+          vec2 at = vec2(arc, vW.y + length(vW.xz)) * 1.1; vec4 pl = texture2D(uPlas, at), lf = texture2D(uLeaf, at * 1.6);
+          vec3 col = vec3(.93, .915, .885) * lit * (1. + (pl.g - .5) * .3 + (pl.a - .5) * .14);
           if (vK > 1.5) {                                                // dentils, melting to their average far away
             float u = arc / ${(TAU * rr / Math.round(TAU * rr / .115)).toFixed(5)}, w = fwidth(u) + 1e-4, f = abs(fract(u) - .5);
             float gap = mix(smoothstep(.31 - w, .31 + w, f), .38, clamp(w * 2.2 - .3, 0., 1.));
             col *= 1. - .62 * gap;
-          } else if (vK > .5) col = mix(vec3(.34, .2, .06), vec3(1., .78, .42), clamp(lit * 1.25 - .25, 0., 1.));
+          } else if (vK > .5) col = mix(mix(vec3(.34, .2, .06), vec3(1., .78, .42), clamp(lit * 1.25 - .25 + (lf.r - .5) * .5, 0., 1.)), vec3(.3, .1, .05), lf.g * .5);
           gl_FragColor = vec4(col * uAmb * 1.05, 1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -307,9 +332,9 @@ const interior = furnish({ scene, P, RI, bays: bays.bays, piers: bays.piers, tal
   const geo = new THREE.RingGeometry(RI, R, 480, 8);
   geo.rotateX(Math.PI / 2); geo.translate(0, H, 0);
   const mat = new THREE.ShaderMaterial({
-    side: THREE.DoubleSide, uniforms: Object.assign({ uCof: { value: cofferTexture(MOBILE ? 256 : 512, 6) } }, shared), vertexShader: WORLD_VS,
+    side: THREE.DoubleSide, uniforms: Object.assign({ uCof: { value: cofferTexture(MOBILE ? 256 : 512, 6) }, uPlas: surfaces.plaster }, shared), vertexShader: WORLD_VS,
     fragmentShader: LAMP_GLSL + /* glsl */`
-      varying vec3 vW; uniform sampler2D uCof;
+      varying vec3 vW; uniform sampler2D uCof, uPlas;
       void main() {
         float r = length(vW.xz), ang = atan(vW.x, -vW.z), arc = ang * r;
         float l0 = uRI + 2.55, l1 = uR - 2.55;
@@ -320,15 +345,19 @@ const interior = furnish({ scene, P, RI, bays: bays.bays, piers: bays.piers, tal
         float in2 = step(0., e) * step(e, 1.);
         vec2 cu = vec2(ang / 6.2831853 * n, e * 2.);
         vec2 cf = textureGrad(uCof, cu, vec2(dFdx(arc) * n / (6.2831853 * r), dFdx(e) * 2.), vec2(dFdy(arc) * n / (6.2831853 * r), dFdy(e) * 2.)).rg;
-        vec3 col = mix(ivory * .8, mix(ivory * cf.r, vec3(.78, .56, .26), smoothstep(.25, .6, cf.g)), in2);
+        vec3 col = mix(ivory * .8, mix(ivory * cf.r, vec3(.70, .49, .22) * (.62 + .5 * cf.r), smoothstep(.25, .6, cf.g)), in2);
         col = mix(col, vec3(.8, .58, .27), clamp(aaLine(e, .009) + aaLine(e - 1., .009) + aaLine(d - 2.44, .02), 0., 1.));
+        vec4 plas = texture2D(uPlas, vW.xz * .9);
+        col *= 1. + (plas.g - .5) * .22 + (plas.r - .5) * .22 + (plas.a - .5) * .16;
         col *= uAmb * (.44 + .3 * smoothstep(.9, 0., d) + .2 * smoothstep(1.4, 2.5, d));
         if (r > l0 && r < l1) {
           float u = (r - l0) / (l1 - l0);
           float cell = mod(arc, 1.35) - .675;
           float mull = max(aaLine(abs(cell) - .675, .022), aaLine(r - (l0 + l1) * .5, .02));
           float frame = 1. - smoothstep(.03, .07, min(r - l0, l1 - r));
-          float diff = .9 + .1 * fbm3(vec2(arc, r) * .6) - .1 * pow(abs(u - .5) * 2., 2.);
+          // old cast glass: each pane a little different, faintly rippled, darker towards its leads
+          float pane = hash(vec2(floor(arc / 1.35 + .5), step(.5, u))), lead = min(.675 - abs(cell), min(min(r - l0, l1 - r), abs(r - (l0 + l1) * .5)));
+          float diff = .87 + .06 * pane + .3 * (texture2D(uPlas, vW.xz * .33 + pane).a - .5) + .12 * (plas.g - .5) - .1 * pow(abs(u - .5) * 2., 2.) - .1 * smoothstep(.12, .0, lead);
           vec3 glass = vec3(1., .975, .93) * uAmb * 1.12 * diff;
           col = mix(glass, vec3(.42, .3, .14) * uAmb, clamp(mull + frame, 0., 1.));
         }
@@ -345,7 +374,7 @@ let floor;
 {
   const shader = {
     name: 'GalleryFloor',
-    uniforms: Object.assign({ uBay: { value: null }, color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null } }, shared),
+    uniforms: Object.assign({ uBay: { value: null }, uNero: { value: null }, uCarr: { value: null }, color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null } }, shared),
     vertexShader: /* glsl */`
       uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vW;
       #include <common>
@@ -355,16 +384,18 @@ let floor;
         #include <logdepthbuf_vertex>
       }`,
     fragmentShader: LAMP_GLSL + /* glsl */`
-      uniform vec3 color; uniform sampler2D tDiffuse; varying vec4 vUv; varying vec3 vW;
+      uniform vec3 color; uniform sampler2D tDiffuse, uNero, uCarr; varying vec4 vUv; varying vec3 vW;
       #include <logdepthbuf_pars_fragment>
       ${BAY_GLSL(bays.win)}
       vec3 safe(vec3 c) { return any(isnan(c)) || any(isinf(c)) ? vec3(0.) : clamp(c, 0., 8.); }
       void main() {
         #include <logdepthbuf_fragment>
         vec2 uv = vUv.xy / vUv.w;
+        { float a0 = atan(vW.x, -vW.z) * (uR - 3.7), r0 = length(vW.xz) - uRI; vec2 s0 = floor(vec2(a0 + r0, a0 - r0) / 2.12132);
+          uv += (vec2(hash(s0 + 3.), hash(s0 + 9.)) - .5) * vec2(.0022, .0045); }
         vec3 refl = vec3(0.);
         for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++)
-          refl += safe(texture2D(tDiffuse, uv + vec2(float(x), float(y)) * .0016).rgb);
+          refl += safe(texture2D(tDiffuse, uv + vec2(float(x), float(y)) * .0021).rgb);
         refl /= 9.;
         float r = length(vW.xz), ang = atan(vW.x, -vW.z), dw = uR - r, di = r - uRI;
         float spill = 0.;
@@ -380,24 +411,30 @@ let floor;
         float band = .5, arc = ang * (uR - 3.7);
         float fa = fwidth(arc) + fwidth(r);
         float detail = clamp(1. - fa * 5., 0., 1.);            // fade fine detail with distance so it never shimmers
-        float cloud = fbm3(vec2(arc, r) * .32);
-        vec3 base;
-        if (dw < band || di < band) {
-          base = vec3(.011, .010, .010) * (.8 + .4 * cloud);
-        } else {
-          float S = 1.5;
-          vec2 q = vec2(arc + (r - uRI), arc - (r - uRI)) / (S * 1.41421);
-          vec2 f = fract(q) - .5, id = floor(q);
-          float h = hash(id);
-          vec2 e = .5 - abs(f);                                        // distance to the tile edges
-          float joint = max(aaLine(e.x, .0035 / S), aaLine(e.y, .0035 / S));
+        vec3 base; float dull = 0.;                             // dull: joints and stone that take less polish
+        // every slab is cut from its own part of the block, turned its own way, and laid by hand, so its reflection tilts a hair
+        float S = 1.5; bool edge = dw < band || di < band;
+        vec2 q = edge ? vec2(arc / 1.9, r) : vec2(arc + (r - uRI), arc - (r - uRI)) / (S * 1.41421);
+        vec2 id = edge ? vec2(floor(q.x), step(band, dw) * 7. + 40.) : floor(q), f = edge ? vec2(fract(q.x) - .5, 0.) : fract(q) - .5;
+        float h = hash(id), h2 = hash(id + 31.7);
+        vec2 gx = dFdx(vW.xz), gy = dFdy(vW.xz); float ca = cos(floor(h * 4.) * 1.5708 + .5), sa = sin(floor(h * 4.) * 1.5708 + .5);
+        mat2 turn = mat2(ca, sa, -sa, ca) * .62; vec2 local = edge ? vec2(f.x * 1.9, r) : f * S;
+        vec4 st = textureGrad(uNero, turn * local + vec2(h, h2) * 7., turn * gx, turn * gy);
+        base = vec3(.0074, .0070, .0070) * (.45 + 1.0 * st.g + h * .22) + vec3(.40, .385, .36) * st.r * st.r * (.55 + .45 * h2);
+        if (edge) { base *= .8; base = mix(base, vec3(.002), aaLine((.5 - abs(f.x)) * 1.9, .002) * detail); }
+        else {
+          vec2 e = .5 - abs(f);                                        // distance to the edges of the slab
+          float joint = max(aaLine(e.x, .0042 / S), aaLine(e.y, .0042 / S));
           float cm = max(e.x, e.y), fw = fwidth(cm) + 1e-4;
-          float cab = 1. - smoothstep(.042 - fw, .042 + fw, cm);       // a cream diamond where four tiles meet
-          float vein = pow(1. - abs(sin(dot(q, vec2(2.1, 1.3)) + fbm3(q * 1.7 + h * 7.) * 4.)), 28.) * detail;
-          base = vec3(.0062, .0058, .0058) * (.75 + .55 * cloud + h * .18) + vec3(.042, .040, .038) * vein;
-          base = mix(base, vec3(.3, .235, .13), joint * .7 * detail);
-          base = mix(base, vec3(.11, .102, .09) * (.9 + .2 * cloud), cab * (.3 + .7 * detail));
+          float cab = 1. - smoothstep(.046 - fw, .046 + fw, cm);       // a diamond of white marble where four slabs meet
+          float rim = aaLine(cm - .046, .0022) * detail;
+          float white = textureGrad(uCarr, local * .9 + h, gx * .9, gy * .9).r;
+          base = mix(base, vec3(.34, .255, .13), joint * .8 * detail);
+          base = mix(base, vec3(.19, .18, .163) * mix(.25, 1., white), cab * (.35 + .65 * detail));
+          base = mix(base, vec3(.34, .255, .13), rim * .8);
+          dull = joint * .5 * detail + cab * .25;
         }
+        refl *= (1. - dull) * (.80 + .40 * st.b);                      // a floor people walk on is never polished quite evenly
         // moonlight lying across the floor below each window, with the shadow of the glazing bars
         float bx = bayX(ang, uRI) / (1. + di * .05), hw = ${bays.win.hw.toFixed(2)};
         float moonlit = smoothstep(hw, hw - .16, abs(bx)) * smoothstep(.55, .95, di) * smoothstep(4.3, 2.2, di);
@@ -420,6 +457,7 @@ let floor;
   floor.rotateX(-Math.PI / 2);
   for (const k of Object.keys(shared)) floor.material.uniforms[k] = shared[k];
   floor.material.uniforms.uBay = uBay;
+  floor.material.uniforms.uNero = surfaces.nero; floor.material.uniforms.uCarr = surfaces.carrara;
   // it is blurred by the marble anyway, so in motion it is refreshed every other frame
   const mirror = floor.onBeforeRender; let turn = 0;
   floor.onBeforeRender = (...a) => { if (!resting && turn++ % 2) return; mirror(...a); };
@@ -521,13 +559,20 @@ let dust;
 // brass stanchions and red velvet rope before the paintings
 const hideable = [...windows.far, ...night.far];                                 // things that can be round the bend
 {
-  const brass = new THREE.MeshStandardMaterial({ color: 0xbf9d62, metalness: 1, roughness: .28 });
-  const velvet = new THREE.MeshStandardMaterial({ color: 0x560a17, roughness: .9, metalness: 0, envMapIntensity: .45 });
+  const brass = surfaces.brass(new THREE.MeshStandardMaterial({ color: 0xc4a064, metalness: 1, roughness: .2 }));
+  // three velvet strands twisted into a cord
+  const velvet = new THREE.MeshStandardMaterial({ color: 0x6e0c1c, roughness: .9, metalness: 0, envMapIntensity: .5 });
+  velvet.defines = { USE_UV: '' };
+  velvet.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader
+    .replace('#include <normal_fragment_maps>', `float strand = fract(vUv.x * 42. + vUv.y * 3.) * 2. - 1.; float round_ = sqrt(max(0., 1. - strand * strand));
+      normal = normalize(normal + normalize(cross(normal, vec3(0., 1., 0.)) + 1e-4) * strand * .55); diffuseColor.rgb *= .3 + .8 * round_;`)
+    .replace('#include <opaque_fragment>', `float graze = 1. - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0., 1.);
+      outgoingLight += vec3(.5, .05, .09) * pow(graze, 2.5) * round_ * (.05 + .8 * dot(outgoingLight, vec3(1.)));
+#include <opaque_fragment>`); };
   const post = mergeGeometries([
-    new THREE.CylinderGeometry(.02, .024, .9, 10, 1, true).translate(0, .46, 0),
-    new THREE.CylinderGeometry(.13, .15, .03, 20, 1, true).translate(0, .015, 0),
-    new THREE.CylinderGeometry(.05, .13, .03, 20, 1, true).translate(0, .045, 0),
-    new THREE.SphereGeometry(.042, 14, 9).translate(0, .93, 0),
+    new THREE.CylinderGeometry(.02, .024, .9, 14, 1, true).translate(0, .46, 0),
+    new THREE.LatheGeometry([[.152, 0], [.155, .006], [.154, .016], [.146, .022], [.138, .023], [.12, .03], [.085, .044], [.05, .062], [.034, .084], [.028, .11]].map(p => new THREE.Vector2(...p)), 28),
+    new THREE.SphereGeometry(.04, 18, 12).translate(0, .94, 0), new THREE.CylinderGeometry(.03, .022, .02, 14, 1, true).translate(0, .897, 0),
     new THREE.TorusGeometry(.03, .008, 5, 12).rotateX(Math.PI / 2).translate(0, .86, 0),
   ]);
   // built in short runs, so the ones round the bend are never drawn
@@ -538,7 +583,7 @@ const hideable = [...windows.far, ...night.far];                                
       const i = k + q; o.position.copy(P(i / n * TAU, rr)); o.updateMatrix(); im.setMatrixAt(q, o.matrix);
       const a0 = i / n * TAU, a1 = (i + 1) / n * TAU, pts = [];
       for (let v = 0; v <= 20; v++) { const t = v / 20; pts.push(P(a0 + (a1 - a0) * t, rr, .86 - .22 * 4 * t * (1 - t))); }
-      ropes.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 18, .019, 6));
+      ropes.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), MOBILE ? 18 : 26, .02, MOBILE ? 7 : 9));
     }
     im.computeBoundingSphere();
     const rope = new THREE.Mesh(mergeGeometries(ropes), velvet);
@@ -548,7 +593,7 @@ const hideable = [...windows.far, ...night.far];                                
 }
 
 // a classical doorway at the entrance to every wing, its name in gilded letters on the lintel
-const portalTexts = [], doorStone = [];
+const portalTexts = [];
 function drawInscription(pt) {
   const x = pt.c.getContext('2d', { willReadFrequently: true }), W = pt.c.width, Hc = pt.c.height;
   x.clearRect(0, 0, W, Hc);
@@ -564,30 +609,41 @@ function drawInscription(pt) {
   pt.tex.needsUpdate = true;
 }
 {
-  const stone = new THREE.MeshStandardMaterial({ color: 0xd8d1c4, roughness: .82, metalness: 0 });
-  const trim = new THREE.MeshStandardMaterial({ color: 0xe0d9cc, roughness: .6, metalness: 0 });
-  const hP = MOBILE ? 3.3 : 3.75, pw = .82, pd = .6;
-  const fluteM = new THREE.MeshStandardMaterial({ color: 0xb9b1a3, roughness: .9 });
-  doorStone.push(stone, trim, fluteM);
-  const fluteG = new THREE.BoxGeometry(.035, hP - 1.1, .01);
+  const hP = MOBILE ? 3.3 : 3.66, pw = .82, pd = .6;
+  const stone = surfaces.marble(new THREE.MeshStandardMaterial({ color: 0xccced3, roughness: .22, metalness: 0 }), .62);
+  const gilt = surfaces.gild(new THREE.MeshStandardMaterial({ color: 0xc8a565, roughness: .3, metalness: 1 }));
+  // a block of stone with its edges eased, standing on y
+  const block = (w, h, d, y, z = 0, b = .008) => {
+    const s = new THREE.Shape(); s.moveTo(-w / 2 + b, -d / 2); s.lineTo(w / 2 - b, -d / 2); s.lineTo(w / 2, -d / 2 + b); s.lineTo(w / 2, d / 2 - b); s.lineTo(w / 2 - b, d / 2); s.lineTo(-w / 2 + b, d / 2); s.lineTo(-w / 2, d / 2 - b); s.lineTo(-w / 2, -d / 2 + b);
+    return new THREE.ExtrudeGeometry(s, { depth: h - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 1 }).rotateX(-Math.PI / 2).translate(0, y + b, z);
+  };
+  // the shaft of a pilaster: five hollow flutes cut into the faces you walk towards and away from
+  const shaft = (y, h, z) => {
+    const s = new THREE.Shape(), F = 5, m = .055, step = (pd - 2 * m) / F, fw = step * .76, pts = [], b = .008;
+    for (const sd of [1, -1]) {
+      pts.push([sd * (pw / 2 - b), -sd * pd / 2], [sd * pw / 2, -sd * (pd / 2 - b)]);
+      for (let k = 0; k < F; k++) { const c0 = -pd / 2 + m + step * (k + .5); for (let q = 0; q <= 8; q++) { const a = q / 8 * Math.PI; pts.push([sd * (pw / 2 - Math.sin(a) * .024), sd * (c0 - Math.cos(a) * fw / 2)]); } }
+      pts.push([sd * pw / 2, sd * (pd / 2 - b)], [sd * (pw / 2 - b), sd * pd / 2]);
+    }
+    s.setFromPoints(pts.map(p => new THREE.Vector2(...p)));
+    return new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, y, z);
+  };
+  const cut = [], gold = [];
+  for (const z of [CW / 2 - pd / 2, -(CW / 2 - pd / 2)]) {
+    cut.push(block(pw + .16, .26, pd + .12, 0, z), block(pw + .13, .05, pd + .1, .26, z, .022), block(pw + .06, .035, pd + .05, .31, z, .006), block(pw + .02, .16, pd + .01, .345, z, .004),
+      shaft(.5, hP - .5 - .42, z),
+      block(pw + .01, .16, pd + .005, hP - .42, z, .004), block(pw + .05, .03, pd + .04, hP - .26, z, .012), block(pw + .02, .07, pd + .01, hP - .23, z, .004), block(pw + .1, .05, pd + .07, hP - .16, z, .02), block(pw + .17, .11, pd + .12, hP - .11, z, .007));
+    gold.push(block(pw + .035, .014, pd + .025, hP - .275, z, .005), block(pw + .035, .014, pd + .025, .5, z, .005));
+  }
+  // the lintel: an architrave in two steps, the frieze with the name, and a cornice
+  cut.push(block(pw - .02, .12, CW, hP, 0, .004), block(pw + .02, .1, CW, hP + .12, 0, .004), block(pw - .01, .72, CW, hP + .24, 0, .003), block(pw + .06, .05, CW, hP + .96, 0, .02), block(pw + .16, .05, CW, hP + 1.01, 0, .02), block(pw + .24, .09, CW, hP + 1.06, 0, .007));
+  gold.push(block(pw + .045, .022, CW, hP + .22, 0, .008));
+  const fused = mergeGeometries(cut), gildedParts = mergeGeometries(gold);
   for (const po of portals) {
     const th = po.theta;
     const g = new THREE.Group();
     g.position.copy(P(th, MID)); g.rotation.y = Math.PI - th;           // local z points out to the outer wall
-    for (const z of [CW / 2 - pd / 2, -(CW / 2 - pd / 2)]) {
-      const pier = new THREE.Mesh(new THREE.BoxGeometry(pw, hP, pd), stone); pier.position.set(0, hP / 2, z); g.add(pier);
-      const base = new THREE.Mesh(new THREE.BoxGeometry(pw + .14, .32, pd + .1), trim); base.position.set(0, .16, z); g.add(base);
-      const plinth = new THREE.Mesh(new THREE.BoxGeometry(pw + .08, .06, pd + .06), trim); plinth.position.set(0, .35, z); g.add(plinth);
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(pw + .16, .16, pd + .12), trim); cap.position.set(0, hP - .08, z); g.add(cap);
-      // fluting on the face of each pier
-      for (let k = -2; k <= 2; k++) {
-        const fl = new THREE.Mesh(fluteG, fluteM);
-        for (const side of [1, -1]) { const f2 = fl.clone(); f2.position.set(side * (pw / 2 + .004), hP / 2 + .1, z + k * .1); f2.rotation.y = Math.PI / 2; g.add(f2); }
-      }
-    }
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(pw, 1.0, CW), stone); beam.position.y = hP + .5; g.add(beam);
-    const archi = new THREE.Mesh(new THREE.BoxGeometry(pw + .06, .07, CW), trim); archi.position.y = hP + .035; g.add(archi);
-    const cornice = new THREE.Mesh(new THREE.BoxGeometry(pw + .22, .14, CW), trim); cornice.position.y = hP + 1.07; g.add(cornice);
+    g.add(new THREE.Mesh(fused, stone), new THREE.Mesh(gildedParts, gilt));
     // the inscription in gilded capitals: facing you as you walk in
     {
       const sgn = 1, wing = po.wing;
@@ -598,7 +654,7 @@ function drawInscription(pt) {
       drawInscription(pt);
       portalTexts.push(pt);
       const pl = new THREE.Mesh(new THREE.PlaneGeometry(CW * .9, CW * .9 * 220 / 2048), m);
-      pl.position.set(sgn * (pw / 2 + .006), hP + .5, 0); pl.rotation.y = sgn * Math.PI / 2;
+      pl.position.set(sgn * (pw / 2 + .004), hP + .575, 0); pl.rotation.y = sgn * Math.PI / 2;
       g.add(pl);
     }
     scene.add(g);
@@ -607,11 +663,11 @@ function drawInscription(pt) {
 
 /* ───────────────────────── Frames ───────────────────────── */
 const FINISH = {
-  gold:     () => new THREE.MeshStandardMaterial({ color: 0xc8a565, metalness: 1, roughness: .34, vertexColors: true, envMapIntensity: 0 }),
-  paleGold: () => new THREE.MeshStandardMaterial({ color: 0xd6c194, metalness: .95, roughness: .42, vertexColors: true, envMapIntensity: 0 }),
-  ebony:    () => new THREE.MeshStandardMaterial({ color: 0x3a2014, metalness: .1, roughness: .42, vertexColors: true, envMapIntensity: 0 }),
+  gold:     () => surfaces.gild(new THREE.MeshStandardMaterial({ color: 0xc8a565, metalness: 1, roughness: .34, vertexColors: true, envMapIntensity: 0 })),
+  paleGold: () => surfaces.gild(new THREE.MeshStandardMaterial({ color: 0xd6c194, metalness: .95, roughness: .42, vertexColors: true, envMapIntensity: 0 }), .8),
+  ebony:    () => surfaces.wood(new THREE.MeshStandardMaterial({ color: 0x3a2014, metalness: .1, roughness: .42, vertexColors: true, envMapIntensity: 0 })),
   black:    () => new THREE.MeshStandardMaterial({ color: 0x111111, metalness: .2, roughness: .35, vertexColors: true, envMapIntensity: 0 }),
-  linen:    () => new THREE.MeshStandardMaterial({ color: 0xe9e2d0, metalness: 0, roughness: .95, vertexColors: true, envMapIntensity: 0 }),
+  linen:    () => surfaces.linen(new THREE.MeshStandardMaterial({ color: 0xe9e2d0, metalness: 0, roughness: .95, vertexColors: true, envMapIntensity: 0 })),
 };
 // carved relief for each kind of moulding, made once and shared
 const CARVED = {};
@@ -658,17 +714,22 @@ const shadowTex = (() => {
 })();
 const cropOf = ({ crop: [x0, y0, x1, y1] = [0, 0, 1, 1] }) => new THREE.Vector4(x0, 1 - y1, x1 - x0, y1 - y0);
 const paintFS = /* glsl */`
-  uniform sampler2D map; uniform float uLamp, uHover, uReady, uAmb, uArch; uniform vec4 uCrop; uniform vec2 uSize; varying vec2 vUv;
+  uniform sampler2D map; uniform float uLamp, uHover, uReady, uAmb, uArch; uniform vec4 uCrop; uniform vec2 uSize; uniform sampler2D uLinen; uniform float uAge; varying vec2 vUv; varying vec3 vE;
   void main() {
     vec3 c = mix(vec3(.05), texture2D(map, uCrop.xy + vUv * uCrop.zw, -.5).rgb, uReady);
     c = pow(c, vec3(.88));                                     // open the shadows, which the final grade would otherwise swallow
     // up close the paint has a surface: the weave of the canvas and the ridges of the brush catch the lamp above
     vec2 px = fwidth(vUv); float near = smoothstep(.0022, .0007, max(px.x, px.y));
     if (near > 0. && uReady > .5) {
-      vec2 o = vec2(0., .0011), u0 = uCrop.xy + vUv * uCrop.zw; const vec3 LUM = vec3(.3, .59, .11);
-      float ridge = dot(texture2D(map, u0 - o).rgb - texture2D(map, u0 + o).rgb, LUM);
-      vec2 w = vUv * uSize * 620.; float weave = sin(w.x) * sin(w.y) + .5 * sin(w.x * .5) * sin(w.y * .5);
-      c *= 1. + near * (clamp(ridge * .55, -.12, .14) + weave * .012);
+      vec2 o = vec2(.0011, 0.), u0 = uCrop.xy + vUv * uCrop.zw; const vec3 LUM = vec3(.3, .59, .11);
+      vec2 ridge = vec2(dot(texture2D(map, u0 - o).rgb - texture2D(map, u0 + o).rgb, LUM), dot(texture2D(map, u0 - o.yx).rgb - texture2D(map, u0 + o.yx).rgb, LUM));
+      vec4 li = texture2D(uLinen, vUv * uSize * 3.4);
+      vec2 tilt = clamp(ridge * .8, -.2, .2) + (li.rg - .5) * .34 + (li.a - .5) * vec2(.05, .16);
+      c *= 1. + near * clamp(tilt.y * .55 + tilt.x * .16, -.16, .17);
+      c *= 1. - near * li.b * uAge * .3;                       // age cracks, only in the old ones
+      // varnish: the lamp glances off every ridge
+      vec3 lamp = normalize(vec3(0., 2.6 - vUv.y * uSize.y * .5, 2.4)), hv = normalize(lamp + normalize(vE));
+      c += near * uLamp * vec3(1., .93, .8) * (pow(max(dot(normalize(vec3(tilt * 1.3, 1.)), hv), 0.), 46.) * .11);
     }
     // round-topped paintings: the scan's blank corners become dark gilded spandrels
     vec2 q = vec2((vUv.x - .5) / .5, max(0., vUv.y - 1. + uArch) / max(uArch, .01));
@@ -686,7 +747,8 @@ const paintFS = /* glsl */`
 // nearest painting first, while you walk.
 const nearSet = new Set(works.filter(w => Math.abs(wrap(w.theta - items[0].theta)) * MID < 32));
 let nearLoaded = 0;
-function onLoaded(w) { if (nearSet.has(w)) loadProgress(++nearLoaded / nearSet.size); }
+const share = () => nearLoaded / nearSet.size * (surfacesIn ? 1 : .94);
+function onLoaded(w) { if (nearSet.has(w)) { nearLoaded++; loadProgress(share()); } }
 // Graphics memory is budgeted: sharp versions exist only for the paintings nearest to you (8 on a phone,
 // 16 on a computer); the rest fall back to their light 500px image, so no device runs out of memory.
 const HI_MAX = MOBILE ? 8 : 16, HI_W = MOBILE ? 960 : 1280, FOCUS_W = MOBILE ? 1280 : 1920, HI_PAR = MOBILE ? 2 : 3;
@@ -726,29 +788,29 @@ for (const w of works) {
   const off = (side ? 0 : (ow * ow) / (8 * R)) + .03;
   const g = onWall(new THREE.Group(), theta, side ? r + off : r - off, y, side);
   scene.add(g); w.group = g;
-  w.off = off; w.mats = [];
+  w.off = off; w.mats = [];                                       // each frame shines by its own lamp, so it holds the reflections itself
 
   const iw = dw + 2 * inset, ih = dh + 2 * inset;
   for (const [prof, fin] of F.parts) {
     const m = FINISH[fin]();
     if (CARVED[prof]) Object.assign(m, CARVED[prof]);
     g.add(new THREE.Mesh(moulding(iw, ih, PROFILES[prof], ft, F.d), m));
-    w.mats.push({ m, k: fin === 'gold' || fin === 'paleGold' ? 1.9 : 1 });
+    m.envMap = scene.environment; w.mats.push({ m });
   }
   if (F.liner) {
     const m = FINISH.linen();
     g.add(new THREE.Mesh(moulding(dw, dh, PROFILES.liner, F.liner, F.d * .4), m));
-    w.mats.push({ m, k: .6 });
+    m.envMap = scene.environment; w.mats.push({ m });
   }
   if (work.mat) {
     const m = FINISH.linen(); m.color.set(0xf4f0e6);
     g.add(new THREE.Mesh(moulding(dw, dh, PROFILES.mat, work.mat, .03), m));
-    w.mats.push({ m, k: .6 });
+    m.envMap = scene.environment; w.mats.push({ m });
   }
 
   const mat = new THREE.ShaderMaterial({
-    uniforms: { map: { value: null }, uLamp: { value: 0 }, uHover: { value: 0 }, uReady: { value: 0 }, uAmb: shared.uAmb, uArch: { value: work.arch || 0 }, uCrop: { value: cropOf(work) }, uSize: { value: new THREE.Vector2(dw, dh) } },
-    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }`,
+    uniforms: { map: { value: null }, uLamp: { value: 0 }, uHover: { value: 0 }, uReady: { value: 0 }, uAmb: shared.uAmb, uArch: { value: work.arch || 0 }, uCrop: { value: cropOf(work) }, uSize: { value: new THREE.Vector2(dw, dh) }, uLinen: surfaces.linenTex, uAge: { value: clamp((1880 - (+(String(work.year).match(/\d{4}/) || [1900])[0])) / 260, 0, 1) } },
+    vertexShader: `varying vec2 vUv; varying vec3 vE; void main(){ vUv = uv; vE = (inverse(modelMatrix) * vec4(cameraPosition, 1.)).xyz - position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }`,
     fragmentShader: paintFS,
   });
   const canvasMesh = new THREE.Mesh(new THREE.PlaneGeometry(dw, dh), mat);
@@ -850,7 +912,7 @@ drawWallText();
 
 const key = new THREE.SpotLight(0xffe6c4, 0, 14, .45, .65, 1.2);
 scene.add(key, key.target);
-const hemi = new THREE.HemisphereLight(0xf6f0e6, 0x2a241e, 0);
+const hemi = new THREE.HemisphereLight(0xf4f1ec, 0x6f6a64, 0);
 const sun = new THREE.DirectionalLight(0xffeed6, 0);
 scene.add(hemi, sun, sun.target);
 
@@ -1240,8 +1302,6 @@ function endIntro() {
   if (mode !== 'intro') return;
   lamps.forEach((l, i) => ignite(i, Math.random() * .4, true));
   mode = 'walk'; kPos = 1.9; yawV = 0; body.classList.add('live');
-  if (tu > .3) { dissolve(); ph = null; snapCam = true; }          // left during the opening turn: melt straight to the paintings
-  tu = tuV = 0; body.classList.remove('opening');
 }
 function travel(it) {
   endIntro(); hideWelcome(); turnTo(false);
@@ -1827,9 +1887,9 @@ setTimeout(() => loadProgress(1), 12000);           // never keep anyone waiting
 // The header and the rest of the interface arrive with the first lamps.
 const INTRO_T = 7.4;
 function startIntro() {
-  const end = portrait() ? works[0].theta : items[0].theta;
-  if (portrait()) { yawTarget = end; if (!REDUCE) body.classList.add('opening'); }
-  intro = { t: REDUCE ? INTRO_T : -.2, end, start: portrait() ? end : end + hd * .14 };
+  const end = portrait() ? works[0].theta : items[0].theta;          // upright, the walk in ends at the first painting
+  yawTarget = end;
+  intro = { t: REDUCE ? INTRO_T : -.2, end, start: end + hd * .14 };
   yaw = intro.start;
   intro.when = lamps.map(l => {
     const ahead = -hd * wrap(l.theta - end) * MID;
@@ -1842,7 +1902,6 @@ function startIntro() {
 function skipIntro() {
   if (!intro || mode !== 'intro') return;
   if (intro.t >= INTRO_T - .4) return;
-  if (portrait() && tu > .1) dissolve();                             // skipped during the opening turn: melt to the painting
   intro.t = INTRO_T - .4;
   lamps.forEach((l, i) => ignite(i, Math.random() * .3, true));
 }
@@ -1851,12 +1910,7 @@ function updateIntro(dt) {
   const k = clamp(intro.t / (INTRO_T - .6), 0, 1);
   const e = 1 - Math.pow(1 - k, 3);
   yaw = intro.start + (intro.end - intro.start) * e;
-  if (portrait() && !REDUCE) {                                       // the opening: the moon in the window, then the turn into the hall
-    outside ||= vista(intro.end);
-    const q = clamp((intro.t - 3.1) / (INTRO_T - 3.3), 0, 1); tu = 1 - q * q * (3 - 2 * q);
-    body.classList.toggle('opening', tu > .12);
-  }
-  walkPose(yaw, wantPos, wantLook, portrait() ? 0 : (1 - e) * .1, lookSide, dt);
+  walkPose(yaw, wantPos, wantLook, (1 - e) * .1, lookSide, dt);
   kPos = 4;
   lamps.forEach((l, i) => {
     if (ign[i] === null && intro.t >= intro.when[i]) ignite(i, 0, intro.when[i] > 4 || i % 2 === 1);
@@ -1865,7 +1919,7 @@ function updateIntro(dt) {
   shared.uAmb.value = WALL_AMB * h * h * (3 - 2 * h);
   if (intro.t >= INTRO_T) {
     lamps.forEach((l, i) => ignite(i, 0, true));
-    mode = 'walk'; yawTarget = yaw = intro.end; kPos = 3; tu = tuV = 0; body.classList.remove('opening');
+    mode = 'walk'; yawTarget = yaw = intro.end; kPos = 3;
     body.classList.add('live');
     const id = location.hash.slice(1), w = works.find(x => x.work.id === id);
     if (w) setTimeout(() => focus(w), 300); else setTimeout(showWelcome, 500);
@@ -1922,7 +1976,7 @@ function frame(now) {
   pull = damp(pull, pullTo, pullTo ? 14 : 5, dt); if (!pullTo && Math.abs(pull) < .002) pull = 0;
   if (mode === 'intro') {
     if (intro) updateIntro(dt);
-    else { if (portrait() && !REDUCE) { outside ||= vista(works[0].theta); tu = 1; } walkPose(portrait() ? works[0].theta : yaw + hd * .14, wantPos, wantLook, 0, lookSide, dt); }
+    else walkPose((portrait() ? works[0].theta : yaw) + hd * .14, wantPos, wantLook, .1, lookSide, dt);
   } else if (mode === 'walk') {
     const prev = yaw;
     // a stroll: it gathers pace gently, never goes faster than a walk, and slows before the next painting
@@ -1982,8 +2036,11 @@ function frame(now) {
   const here = cp[0];
   for (const m of hideable) m.visible = Math.abs(wrap(m.userData.ang - here)) < 1.15;
   for (const w of works) { const v = Math.abs(wrap(w.theta - here)) < 1.1; if (w.group.visible !== v) w.group.visible = v; beams[w.lamp].visible = v; }
-  for (const m of doorStone) m.envMapIntensity = .16 + amb * .40;
-  for (const [m, k] of interior.lit) m.envMapIntensity = (.10 + amb * .9) * k;
+  // before the house lights rise, stone and metal see only the lamps that are already on
+  let on = 0, seen = 0; for (const w of works) if (w.group.visible) { on += lampI[w.lamp]; seen++; }
+  const glimmer = .04 + .06 * on / Math.max(1, seen) * (1 - amb);
+  const full = Math.min(1, amb * 1.25);
+  scene.environmentIntensity = glimmer + (1 - glimmer) * full;
   // daylight from the laylight above, always from over your shoulder, gives round things their form
   sun.intensity = amb * 1.35;
   sun.position.copy(camera.position).add(fv.set(0, 5.5, 0)).addScaledVector(fr.set(Math.sin(cp[0]), 0, -Math.cos(cp[0])), 2.2).addScaledVector(fr.set(Math.cos(cp[0]), 0, Math.sin(cp[0])), -3);
@@ -1994,7 +2051,7 @@ function frame(now) {
     const dim = mode === 'focus' && w.lamp !== focusLamp ? .6 : 1;
     w.mat.uniforms.uLamp.value = damp(w.mat.uniforms.uLamp.value, I * dim, 6, dt);
     w.mat.uniforms.uHover.value = damp(w.mat.uniforms.uHover.value, w === hoverW ? 1 : 0, 8, dt);
-    for (const fm of w.mats) fm.m.envMapIntensity = (.05 + I * .9 + amb * .5) * fm.k;
+    for (const fm of w.mats) fm.m.envMapIntensity = .04 + I * .575 + full * .385;
     w.shadowMat.opacity = .16 * I + .2 * amb;
   }
   for (const pt of portalTexts) pt.m.color.setScalar(.08 + amb * .92);

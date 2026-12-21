@@ -38,7 +38,7 @@
       ]
     },
     {
-      "source": "/(style.css|js/.*)",
+      "source": "/(style.css|js/.*|assets/.*)",
       "headers": [
         {
           "key": "Cache-Control",

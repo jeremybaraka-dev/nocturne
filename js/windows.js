@@ -33,7 +33,7 @@ export const BAY_GLSL = ({ hw, sill, spring }) => /* glsl */`
   bool opening(float x, float y) { return abs(x) < ${hw.toFixed(3)} && y > ${sill.toFixed(3)} && (y < ${spring.toFixed(3)} || length(vec2(x, y - ${spring.toFixed(3)})) < ${hw.toFixed(3)}); }
 `;
 
-export function buildWindows({ scene, P, RI, shared, layout, tall }) {
+export function buildWindows({ scene, P, RI, shared, layout, tall, surfaces }) {
   const { win: { hw, sill, spring }, bays, piers } = layout, DEEP = .3;
   // pieces are modelled once at angle 0, wrapped onto the wall, then turned into place
   const put = (x, y, z) => P(x / RI, RI + z, y);
@@ -70,14 +70,14 @@ export function buildWindows({ scene, P, RI, shared, layout, tall }) {
   const frame = mergeGeometries([surround, key, keyG, ...bars,
     box(hw * 2 + .62, .07, .26 + DEEP, sill - .03, .13 - DEEP / 2), box(hw * 2 + .5, .05, .15, sill - .09, .075), box(hw * 2 + .56, .018, .19, sill - .068, .1, 1)]);
   const stone = new THREE.ShaderMaterial({
-    side: THREE.DoubleSide, uniforms: { uAmb: shared.uAmb },
-    vertexShader: `attribute float kind; varying vec3 vN; varying float vK, vIn;
-      void main(){ vec4 w = instanceMatrix * vec4(position, 1.); vN = mat3(instanceMatrix) * normal; vK = kind; vIn = smoothstep(${(RI + .01).toFixed(3)}, ${(RI - DEEP).toFixed(3)}, length(position.xz));
+    side: THREE.DoubleSide, uniforms: { uAmb: shared.uAmb, uCarr: surfaces.carrara, uLeaf: surfaces.leaf },
+    vertexShader: `attribute float kind; varying vec3 vN; varying float vK, vIn; varying vec2 vC;
+      void main(){ vec4 w = instanceMatrix * vec4(position, 1.); vN = mat3(instanceMatrix) * normal; vK = kind; vC = vec2(position.x + position.z * .8, position.y + position.z * .35) + vec2(w.x, w.z) * .13; vIn = smoothstep(${(RI + .01).toFixed(3)}, ${(RI - DEEP).toFixed(3)}, length(position.xz));
         vec3 r = normalize(vec3(w.x, 0., w.z)); vN = vec3(dot(vN, r), vN.y, dot(vN, vec3(-r.z, 0., r.x))); gl_Position = projectionMatrix * viewMatrix * w; }`,
-    fragmentShader: `uniform float uAmb; varying vec3 vN; varying float vK, vIn;
+    fragmentShader: `uniform float uAmb; uniform sampler2D uCarr, uLeaf; varying vec3 vN; varying float vK, vIn; varying vec2 vC;
       void main(){ vec3 n = normalize(vN); float lit = .56 + .3 * n.x + .2 * n.y;
-        vec3 c = vec3(.94, .925, .895) * lit;
-        if (vK > .5) c = mix(vec3(.3, .18, .05), vec3(1., .78, .42), clamp(lit * 1.3 - .22, 0., 1.));
+        vec3 c = mix(vec3(.16, .165, .18), vec3(.99, .97, .935), texture2D(uCarr, vC * .75).r) * lit; vec4 lf = texture2D(uLeaf, vC * 2.);
+        if (vK > .5) c = mix(vec3(.3, .18, .05), vec3(1., .78, .42), clamp(lit * 1.3 - .22 + (lf.r - .5) * .5, 0., 1.)) * (1. - .4 * lf.g);
         c = c * uAmb * (1. - .35 * vIn) + vec3(.145, .185, .265) * vIn * (.45 + .3 * abs(n.z)) * (1. - .5 * uAmb) + vec3(.012, .017, .03);
         gl_FragColor = vec4(c, 1.); }`,
   });

@@ -43,7 +43,7 @@ It holds up under a crowd because there is no server code at all. The page, styl
 Phones get the same walk down the hall, composed for a tall screen:
 
 - the curved wall sweeps across the screen: the painting you are at is near and whole, the next ones follow it round the bend, with the ceiling above and their reflections in the marble below. The paintings hang closer together than on a computer, so three or four are in view at once, and the lens adapts to the shape of the screen
-- the visit opens on the moonlit window and turns through the hall to the first painting; "Look outside" turns you back to the windows at any time
+- the visit opens exactly as on a computer: a dark hall, then the lamps come on one painting after another; "Look outside" turns you to the windows at any time
 - close-ups are straight on and fill the space above a slim sheet, whose height never changes; date, size and museum sit in their own Details tab
 - a full-width header with an index button and a menu of the four rooms; a slim caption that never changes height, so the art never shifts
 - the view gives under your finger and one swipe is one painting: swipe left or up to walk on, tap a painting to step closer, drag the card down to step back
@@ -54,6 +54,7 @@ To preview the phone hall on a desktop browser, add `?mobile` to the address and
 ## How it is built
 
 - [three.js](https://threejs.org) (loaded from jsDelivr) renders the hall: custom shaders for the walls, lamps, skylight and marble floor, a planar reflection, bloom and a light colour grade
+- Every material has real texture: veined black marble laid in single slabs with brass joints, white marble doorways and skirting, woven silk damask, gilded and slightly worn frames, brass, velvet, and a canvas weave on the paintings. They all come from one 310 KB sheet of grey tiles (`assets/surfaces.webp`), unpacked on the graphics chip while the page loads
 - Paintings load in two passes: a light 500px image first, then sharper versions streamed in nearest-first while you walk
 - All sound is synthesised in the browser (light-switch clicks only, no music)
 
@@ -66,6 +67,9 @@ To preview the phone hall on a desktop browser, add `?mobile` to the address and
 | `js/windows.js` | The window wall: arched surrounds, glazing bars and glass |
 | `js/night.js` | The world outside: terrace, cypresses, sea, coast, moon and clouds |
 | `js/furniture.js` | Marble urns with roses, and the velvet benches |
+| `js/surface.js` | The materials: marble, silk, plaster, gold leaf, brass, linen, velvet, and the light they reflect |
+| `assets/surfaces.webp` | The sheet of texture tiles used by `js/surface.js` |
+| `tools/surfaces.html` | The page that painted that sheet; the site itself does not use it |
 | `js/ornament.js` | The damask, frieze, coffers and frame carving, all drawn in code |
 | `js/audio.js` | The synthesised light-switch sounds |
 

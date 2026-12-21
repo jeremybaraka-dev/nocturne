@@ -16,20 +16,6 @@ function part(g, { flat = false, color = null } = {}) {
 const tint = (g, fn) => { const p = g.attributes.position, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) c.set(fn(p.getX(i), p.getY(i), p.getZ(i)), i * 3); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); return g; };
 const grey = v => [v, v * .985, v * .96];
 
-// white marble with soft grey veins
-function marbleTexture(aniso) {
-  const N = 512, c = document.createElement('canvas'); c.width = c.height = N;
-  const x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#efece6'; x.fillRect(0, 0, N, N);
-  let s = 5; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 70; i++) { const g = x.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, `rgba(170,170,176,${.05 + r() * .07})`); g.addColorStop(1, 'rgba(170,170,176,0)'); x.save(); x.translate(r() * N, r() * N); x.rotate(.7 + r() * .5); x.scale(60 + r() * 130, 14 + r() * 34); x.fillStyle = g; x.fillRect(-1, -1, 2, 2); x.restore(); }
-  x.lineCap = 'round';
-  for (let i = 0; i < 26; i++) {
-    let px = r() * N, py = r() * N, a = .7 + (r() - .5) * .7; const w = .4 + r() * r() * 2.4, len = 30 + r() * 60;
-    for (let k = 0; k < len; k++) { const nx = px + Math.cos(a) * 6, ny = py + Math.sin(a) * 6; x.strokeStyle = `rgba(96,99,110,${(.16 + r() * .24) * Math.sin(Math.PI * k / len)})`; x.lineWidth = w * (.6 + r() * .8); x.beginPath(); x.moveTo(px, py); x.lineTo(nx, ny); x.stroke(); px = nx; py = ny; a += (r() - .5) * .5; }
-  }
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; t.colorSpace = THREE.SRGBColorSpace; return t;
-}
-
 // a square moulded block: a profile turned with four sides
 const square = (pts, flat = true) => { const g = new THREE.LatheGeometry(pts.map(([w, y]) => V(w * Math.SQRT2, y)), 4, Math.PI / 4); return part(g, { flat }); };
 
@@ -57,21 +43,30 @@ function urnParts() {
   return { marble, gilt, top: y0 + .585 };
 }
 
-// one rose: petals wrapped round each other, tight at the heart and curling open outside
-function rose(R, seed) {
-  const pos = [], nor = [], col = [], out = [], rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const LAY = [[3, .16, .62, .9], [4, .34, .72, .72], [5, .55, .7, .5], [6, .78, .6, .24], [6, 1, .42, -.02]];
-  LAY.forEach(([n, r, h, up], L) => { for (let q = 0; q < n; q++) {
-    const a0 = (q + (L % 2) * .5 + rnd() * .22) / n * Math.PI * 2, span = Math.PI / n * 1.5, U = 4, W = 2, G = [];
-    for (let j = 0; j <= W; j++) for (let i = 0; i <= U; i++) {
-      const u = i / U * 2 - 1, v = j / W, a = a0 + u * span * (.45 + .55 * Math.sqrt(v));
-      const rad = R * (r * (.35 + .65 * Math.pow(v, .7)) + (L > 1 ? .13 : .02) * v * v * v), y = R * (h * Math.sin(v * 1.45) - (1 - up) * .28 * v * v * (L > 1 ? 1 : 0) - .09 * u * u * v);
-      G.push(new THREE.Vector3(Math.cos(a) * rad, y, Math.sin(a) * rad));
+// one garden rose: a tight whorl at the heart, then rings of petals that open wider and roll back at the lip
+function rose(R, seed, fine) {
+  const pos = [], nor = [], col = [], rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, detail = L => L < 2 ? [2, 2] : fine && L > 3 ? [5, 3] : [4, 2];   // the heart of the rose needs little
+  // petals in the ring, reach, height, half-width (radians), how far open, how much the lip rolls
+  const RINGS = [[3, .13, .74, 1.25, 0, 0], [4, .25, .78, 1.0, .06, .02], [5, .41, .76, .86, .16, .08], [6, .60, .66, .74, .34, .16], [7, .82, .48, .64, .62, .24], [7, 1.0, .24, .6, .95, .28]];
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), n = new THREE.Vector3();
+  RINGS.forEach(([count, reach, tall, half, open, roll], L) => { const [U, W] = detail(L); for (let q = 0; q < count; q++) {
+    const a0 = (q + (L % 2) * .5 + (rnd() - .5) * .3) / count * Math.PI * 2, size = .92 + rnd() * .16, wave = rnd() * 6.3, warm = rnd();
+    const at = (u, v0) => {
+      const v = v0 * (1 - .2 * u * u - .1 * Math.pow(Math.abs(u), 5)), w = half * Math.pow(Math.max(v0, .02), .42), lip = Math.max(0, (v - .62) / .38);
+      const rad = R * size * (.05 + reach * (open * Math.pow(v, .72) + (1 - open) * Math.min(1, v * 2.6)) + roll * lip * lip * .8 + .035 * Math.sin(u * 4 + wave) * v * (L > 1 ? 1 : .3) + .05 * u * u * v);
+      return new THREE.Vector3(Math.cos(a0 + u * w) * rad, R * size * (tall * Math.sin(v * 1.5) - open * .34 * v * v - roll * lip * lip * .55), Math.sin(a0 + u * w) * rad);
+    };
+    for (let y = 0; y < W; y++) for (let x = 0; x < U; x++) for (const [i, k] of [[x, y], [x, y + 1], [x + 1, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]]) {
+      const u = i / U * 2 - 1, v = k / W, p = at(u, v); pos.push(p.x, p.y, p.z);
+      a.copy(at(u + .06, v)).sub(at(u - .06, v)); b.copy(at(u, Math.min(1, v + .06))).sub(at(u, Math.max(0, v - .06))); n.crossVectors(b, a).normalize();
+      if (n.x * p.x + n.z * p.z + n.y * R * .5 < 0) n.negate();
+      nor.push(n.x, n.y, n.z);
+      // deep and warm where petals meet, pale at the lip
+      const deep = Math.pow(v, .85) * (.5 + .5 * Math.min(1, reach + .18)), e = Math.min(1, deep * 1.12);
+      col.push(.50 + .50 * e, (.29 + .67 * e) * (.985 - .03 * warm), (.20 + .70 * e) * (.98 - .07 * warm));
     }
-    const tone = (j) => { const e = j / W, k = .5 + .5 * Math.min(1, r * 1.05) * (.45 + .55 * e); return [1 * (.62 + .38 * k), .93 * (.42 + .58 * k), .84 * (.30 + .70 * k)]; };
-    for (let j = 0; j < W; j++) for (let i = 0; i < U; i++) { const a = j * (U + 1) + i, b = a + 1, c = a + U + 1, d = c + 1; for (const [k, jj] of [[a, j], [c, j + 1], [b, j], [b, j], [c, j + 1], [d, j + 1]]) { pos.push(G[k].x, G[k].y, G[k].z); col.push(...tone(jj)); const nn = new THREE.Vector3(G[k].x * 1.1, G[k].y * .7 + R * .22, G[k].z * 1.1).normalize(); nor.push(nn.x, nn.y, nn.z); } }
   } });
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); void out;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   return part(g);
 }
 function leaf(len, wid, shade) {
@@ -82,8 +77,8 @@ function leaf(len, wid, shade) {
 function bouquet(top, rich) {
   const out = []; let seed = 23; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), m = new THREE.Matrix4();
   const set = (g, dir, dist, y, sc = 1, spin = rnd() * 6.3) => { q.setFromUnitVectors(up, dir); m.compose(dir.clone().multiplyScalar(dist).add(new THREE.Vector3(0, top + y, 0)), q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(up, spin)), new THREE.Vector3(sc, sc, sc)); out.push(g.applyMatrix4(m)); };
-  const dirs = [[0, 1, 0, .2]]; for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283 + .3; dirs.push([Math.cos(a) * .72, .82, Math.sin(a) * .72, .19]); } for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283; dirs.push([Math.cos(a) * 1.25, .3 + rnd() * .1, Math.sin(a) * 1.25, .175]); }
-  for (const [x, y, z, d] of dirs) set(rose(.066 + rnd() * .018, 1 + Math.floor(rnd() * 9999)), new THREE.Vector3(x + (rnd() - .5) * .16, y, z + (rnd() - .5) * .16).normalize(), d, 0);
+  const dirs = [[0, 1, 0, .2]]; for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283 + .3; dirs.push([Math.cos(a) * .72, .86, Math.sin(a) * .72, .185 + rnd() * .02]); } for (let i = 0; i < 10; i++) { const a = i / 10 * 6.283; dirs.push([Math.cos(a) * 1.25, .34 + rnd() * .16, Math.sin(a) * 1.25, .17 + rnd() * .02]); }
+  for (const [x, y, z, d] of dirs) set(rose(.058 + rnd() * .018, 1 + Math.floor(rnd() * 9999), rich), new THREE.Vector3(x + (rnd() - .5) * .16, y, z + (rnd() - .5) * .16).normalize(), d, 0);
   for (let i = 0; i < (rich ? 74 : 44); i++) { const a = rnd() * 6.283, e = -.38 + rnd() * 1.25; set(leaf(.085 + rnd() * .06, .02 + rnd() * .012, .7 + rnd() * .8), new THREE.Vector3(Math.cos(a), e, Math.sin(a)).normalize(), .1 + rnd() * .055, .005); }
   return out;
 }
@@ -128,16 +123,17 @@ function benchParts(tall) {
   return { velvet, gilt };
 }
 
-export function furnish({ scene, P, RI, bays, piers, tall, aniso, chunks }) {
-  const marble = new THREE.MeshStandardMaterial({ map: marbleTexture(aniso), color: 0xc9c5be, roughness: .26, metalness: 0, vertexColors: true });
-  const gilt = new THREE.MeshStandardMaterial({ color: 0xc19e60, roughness: .3, metalness: 1, vertexColors: true });
-  const petals = new THREE.MeshStandardMaterial({ color: 0xd8d0c4, roughness: .85, metalness: 0, vertexColors: true, side: THREE.DoubleSide });
-  const velvet = new THREE.MeshStandardMaterial({ color: 0x3f0610, roughness: .95, metalness: 0, vertexColors: true, side: THREE.DoubleSide });
+export function furnish({ scene, P, RI, bays, piers, tall, surfaces, chunks }) {
+  const marble = surfaces.marble(new THREE.MeshStandardMaterial({ color: 0xa4a6aa, roughness: .2, metalness: 0, vertexColors: true }), 1.7);
+  const gilt = surfaces.gild(new THREE.MeshStandardMaterial({ color: 0xc8a565, roughness: .27, metalness: 1, vertexColors: true }), .8, 3.4);
+  const petals = new THREE.MeshStandardMaterial({ color: 0xe9e1d6, roughness: .8, metalness: 0, vertexColors: true, side: THREE.DoubleSide });
+  const velvet = new THREE.MeshStandardMaterial({ color: 0x4a0615, roughness: .95, metalness: 0, vertexColors: true, side: THREE.DoubleSide });
   // velvet catches light at grazing angles: the edges of every fold glow
   velvet.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', `
     float graze = 1. - clamp(dot(normalize(normal), normalize(vViewPosition)), 0., 1.);
     outgoingLight += vec3(.40, .035, .07) * pow(graze, 3.) * (.06 + .9 * dot(outgoingLight, vec3(1.)));
     #include <opaque_fragment>`); };
+  surfaces.velvet(velvet);
   const u = urnParts(), b = benchParts(tall), seats = bays.filter((_, i) => i % 2 === 0);
   const stand = z => (q, a) => q.position.copy(P(a, RI + z, 0));
   chunks(piers, mergeGeometries(u.marble), marble, 3, stand(.36), 0);
@@ -151,5 +147,4 @@ export function furnish({ scene, P, RI, bays, piers, tall, aniso, chunks }) {
   const shade = new THREE.MeshBasicMaterial({ color: 0, alphaMap: new THREE.CanvasTexture(c), transparent: true, opacity: .78, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const flat = (w, d) => new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(0, .008, 0);
   chunks(piers, flat(.98, .98), shade, 4, stand(.36)); chunks(seats, flat(2.15, .98), shade, 4, stand(.52));
-  return { lit: [[marble, .42], [gilt, 1.1], [petals, .42], [velvet, .55]] };
 }
