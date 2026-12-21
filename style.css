@@ -213,6 +213,7 @@ body:not(.landed) #brand-word { opacity: 0; }
 }
 .tick .tip small { display: block; margin-top: 3px; font: 400 11px/1.2 var(--sans); color: var(--ivory-dim); }
 .tick:hover .tip, .tick:focus-visible .tip { opacity: 1; transform: translate(-50%, 0); }
+.rail-track:hover .tick:not(:hover) .tip { opacity: 0; }              /* one label at a time */
 .rail-now {
   position: absolute; top: 50%; left: 0; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; pointer-events: none;
   transform: rotate(45deg); background: var(--gilt-hi);

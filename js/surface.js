@@ -72,7 +72,7 @@ const BODY_VS = `#include <begin_vertex>
 const TRI = /* glsl */`
   varying vec3 vSp, vSn;
   vec3 triW() { vec3 w = pow(abs(vSn), vec3(6.)); return w / (w.x + w.y + w.z + 1e-5); }
-  vec4 tri(sampler2D t, float k) { vec3 w = triW(), p = vSp * k; return texture2D(t, p.zy) * w.x + texture2D(t, p.xz) * w.y + texture2D(t, p.xy) * w.z; }
+  vec4 tri(sampler2D t, float k) { vec3 w = triW(), p = vSp * k; return texture2D(t, p.zy, -.7) * w.x + texture2D(t, p.xz, -.7) * w.y + texture2D(t, p.xy, -.7) * w.z; }
 `;
 function finishes(S) {
   const wire = (m, uniforms, edits) => {
@@ -90,7 +90,7 @@ function finishes(S) {
   return {
     // gold leaf over red clay. wear: how far time has rubbed it
     gild: (m, wear = .55, k = 2.3) => wire(m, { tLeaf: S.leaf }, [
-      ['color_fragment', `vec4 lf = texture2D(tLeaf, (vSp.xy + vec2(vSp.z * .71, vSp.z * .93)) * ${k.toFixed(2)}); float worn = lf.g * ${wear.toFixed(2)};
+      ['color_fragment', `vec4 lf = texture2D(tLeaf, (vSp.xy + vec2(vSp.z * .71, vSp.z * .93)) * ${k.toFixed(2)}, -.7); float worn = lf.g * ${wear.toFixed(2)};
         diffuseColor.rgb *= mix(vec3(.80, .765, .69), vec3(1.15, 1.14, 1.12), lf.r); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.27, .075, .03), worn * .62);`],
       ['roughnessmap_fragment', 'roughnessFactor = clamp(roughnessFactor + (lf.b - .46) * .42 + worn * .25, .12, 1.);'],
       ['metalnessmap_fragment', 'metalnessFactor *= 1. - worn * .72;'],
@@ -100,18 +100,18 @@ function finishes(S) {
     // cut limestone: faint pits and tooling
     limestone: (m, k = 1.1) => wire(m, { tPlaster: S.plaster }, [
       ['color_fragment', `vec4 ls = tri(tPlaster, ${k.toFixed(2)}); diffuseColor.rgb *= .86 + .2 * ls.a + .1 * (ls.b - .5);`],
-      ['normal_fragment_maps', `{ vec3 w = triW(), p = vSp * ${k.toFixed(2)}; vec2 a = texture2D(tPlaster, p.zy).rg - .5, b = texture2D(tPlaster, p.xz).rg - .5, c = texture2D(tPlaster, p.xy).rg - .5;
+      ['normal_fragment_maps', `{ vec3 w = triW(), p = vSp * ${k.toFixed(2)}; vec2 a = texture2D(tPlaster, p.zy, -.7).rg - .5, b = texture2D(tPlaster, p.xz, -.7).rg - .5, c = texture2D(tPlaster, p.xy, -.7).rg - .5;
         normal = normalize(normal + normalMatrix * (vec3(0., a.y, a.x) * w.x + vec3(b.x, 0., b.y) * w.y + vec3(c.x, c.y, 0.) * w.z) * .55); }`],
     ]),
     // brushed, handled brass
     brass: m => wire(m, { tLeaf: S.leaf }, [
-      ['color_fragment', 'vec4 lf = texture2D(tLeaf, vec2(atan(vSn.z, vSn.x) * .16, vSp.y * 1.1)); diffuseColor.rgb *= .92 + .14 * lf.r;'],
+      ['color_fragment', 'vec4 lf = texture2D(tLeaf, vec2(atan(vSn.z, vSn.x) * .16, vSp.y * 1.1), -.7); diffuseColor.rgb *= .92 + .14 * lf.r;'],
       ['roughnessmap_fragment', 'roughnessFactor = clamp(roughnessFactor + (lf.r - .5) * .22, .1, 1.);'],
     ]),
-    velvet: m => wire(m, { tVelvet: S.velvet }, [['color_fragment', 'vec2 pile = texture2D(tVelvet, (vSp.xz + vSp.y * vec2(.83, .61)) * 1.9).rg; diffuseColor.rgb *= (.55 + .8 * pile.r) * (.72 + .56 * pile.g);']]),
-    linen: m => wire(m, { tLinen: S.linen }, [['color_fragment', 'vec2 wv = texture2D(tLinen, vSp.xy * 4.4).rg - .5; diffuseColor.rgb *= 1. + (wv.y - wv.x * .4) * .85;']]),
+    velvet: m => wire(m, { tVelvet: S.velvet }, [['color_fragment', 'vec2 pile = texture2D(tVelvet, (vSp.xz + vSp.y * vec2(.83, .61)) * 1.9, -.7).rg; diffuseColor.rgb *= (.55 + .8 * pile.r) * (.72 + .56 * pile.g);']]),
+    linen: m => wire(m, { tLinen: S.linen }, [['color_fragment', 'vec2 wv = texture2D(tLinen, vSp.xy * 4.4, -.7).rg - .5; diffuseColor.rgb *= 1. + (wv.y - wv.x * .4) * .85;']]),
     // polished dark wood: only the shine wanders
-    wood: m => wire(m, { tLeaf: S.leaf }, [['roughnessmap_fragment', 'roughnessFactor = clamp(roughnessFactor + (texture2D(tLeaf, vSp.xy * vec2(1.3, 1.7)).b - .46) * .55, .14, 1.);']]),
+    wood: m => wire(m, { tLeaf: S.leaf }, [['roughnessmap_fragment', 'roughnessFactor = clamp(roughnessFactor + (texture2D(tLeaf, vSp.xy * vec2(1.3, 1.7), -.7).b - .46) * .55, .14, 1.);']]),
   };
 }
 

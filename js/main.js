@@ -3,11 +3,12 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WORKS, WINGS, img, source } from './works.js?v=71';
-import { layoutBays, BAY_GLSL, buildWindows } from './windows.js?v=119';
-import { buildNight, MOONS } from './night.js?v=64';
-import { furnish } from './furniture.js?v=119';
+import { layoutBays, BAY_GLSL, buildWindows } from './windows.js?v=132';
+import { buildNight, MOONS } from './night.js?v=132';
+import { furnish } from './furniture.js?v=132';
 import { Sound } from './audio.js?v=50';
-import { makeSurfaces, hallLight } from './surface.js?v=119';
+import { weld } from './weld.js?v=132';
+import { makeSurfaces, hallLight } from './surface.js?v=132';
 import { damaskTexture, friezeTexture, cofferTexture, carving, REPEAT } from './ornament.js?v=60';
 
 const $ = s => document.querySelector(s);
@@ -37,19 +38,21 @@ const REFL = MOBILE ? .46 : .5;
 renderer.setPixelRatio(DPR);
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.NeutralToneMapping;
+// Every frame is averaged with its neighbours, so textures may be read one step sharper than a single frame could bear.
+THREE.ShaderChunk.map_fragment = THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', 'texture2D( map, vMapUv, -.7 )');
 
 const scene = new THREE.Scene();
 let resting = false;                                               // standing still, drawing the fine picture
 function lightRoom() { const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(hallLight(), .012).texture; pm.dispose(); }
 // If the graphics card resets (sleep, driver update, memory pressure), three.js uploads the scene again,
 // but light that was rendered on the card is gone: render it once more.
-canvas.addEventListener('webglcontextrestored', () => setTimeout(() => { lightRoom(); for (const w of works) for (const f of w.mats) f.m.envMap = scene.environment; surfaces.paint(); night.paint(); restart(); }));
+canvas.addEventListener('webglcontextrestored', () => setTimeout(() => { lightRoom(); for (const w of works) for (const f of w.mats) f.m.envMap = scene.environment; surfaces.paint(); night.paint(); fresh = true; shots = 0; }));
 scene.background = new THREE.Color(0x050507);
 const camera = new THREE.PerspectiveCamera(56, innerWidth / innerHeight, .05, 160);
 camera.layers.enable(1);                                            // layer 1: things left out of the floor's reflection
 lightRoom();
 let surfacesIn = false;                                            // the loader waits for the materials too
-const surfaces = makeSurfaces(renderer, 'assets/surfaces.webp?v=119', () => { surfacesIn = true; restart(); loadProgress(share()); });
+const surfaces = makeSurfaces(renderer, 'assets/surfaces.webp?v=132', () => { surfacesIn = true; restart(); loadProgress(share()); });
 
 /* ───────────────────────── Layout ───────────────────────── */
 // A ring-shaped hallway. Paintings hang on both walls; you walk down the middle.
@@ -156,7 +159,7 @@ const LAMP_GLSL = /* glsl */`
     return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
   float arcDx(float ang, float th, float r) { float d = ang - th; d -= 2. * PI * floor((d + PI) / (2. * PI)); return d * r; }
   // a line of half-width w around d == 0 that stays smooth at any distance
-  float aaLine(float d, float w) { float f = fwidth(d) + 1e-5; return (1. - smoothstep(w - f, w + f, abs(d))) * clamp(w / f, 0., 1.); }
+  float aaLine(float d, float w) { float f = fwidth(d) * .65 + 1e-5; return (1. - smoothstep(w - f, w + f, abs(d))) * clamp(w / f, 0., 1.); }
   // spotlight pool on a wall, as seen at arc offset dx and height offset dy
   float pool(float dx, float dy, vec4 L) {
     float wx = L.z * (1. + clamp(-dy / (L.w * 2.2), -.22, .35));
@@ -224,11 +227,11 @@ function wallMaterial(inner) {
           vec3 hv = normalize(normalize(vec3(-dx, uH - .45 - y, 2.1)) + see); vec2 q = 1. - hv.xy * hv.xy; q *= q; q *= q; satin += p * q.yx * q.yx;
         }
         vec3 alb = vec3(.905, .898, .884);
-        vec4 silk = texture2D(uSilk, vC), plas = texture2D(uPlas, vC * .5);
+        vec4 silk = texture2D(uSilk, vC, -.7), plas = texture2D(uPlas, vC * .5, -.7);
         float zone = step(.2, y) * smoothstep(${(Y_RAIL - .02).toFixed(3)}, ${(Y_RAIL - .05).toFixed(3)}, y);
-        float dm = texture2D(uDam, vD).r;
+        float dm = texture2D(uDam, vD, -.7).r;
         // the lamps hang above, so the upper edge of the relief catches light and the lower edge falls into shade
-        float edge = texture2D(uDam, vD - vec2(0., .0045)).r - texture2D(uDam, vD + vec2(0., .0045)).r;
+        float edge = texture2D(uDam, vD - vec2(0., .0045), -.7).r - texture2D(uDam, vD + vec2(0., .0045), -.7).r;
         // silk damask: the ground is woven with upright threads and the pattern with level ones, so each shines when the other is dull
         vec3 hd = normalize(vec3(0., .75, .66) + see); vec2 sky = 1. - hd.xy * hd.xy; sky *= sky; sky *= sky;
         satin = satin + sky.yx * uAmb * .8;
@@ -242,8 +245,8 @@ function wallMaterial(inner) {
         // the frieze, its ground a shade warmer than the wall so the white swags stand out
         float inF = smoothstep(${Y_FR.toFixed(3)}, ${(Y_FR + .008).toFixed(3)}, y) * smoothstep(${(Y_FR + FR_H).toFixed(3)}, ${(Y_FR + FR_H - .008).toFixed(3)}, y);
         vec2 uf = vec2(${inner ? '-' : ''}vF, (y - ${Y_FR.toFixed(3)}) / ${FR_H.toFixed(3)});
-        vec2 fz = texture2D(uFri, uf).rg;
-        float lift = texture2D(uFri, uf - vec2(0., .014)).r - texture2D(uFri, uf + vec2(0., .014)).r;
+        vec2 fz = texture2D(uFri, uf, -.7).rg;
+        float lift = texture2D(uFri, uf - vec2(0., .014), -.7).r - texture2D(uFri, uf + vec2(0., .014), -.7).r;
         vec3 ground = vec3(.74, .705, .635), gold = vec3(.74, .575, .315);
         alb = mix(alb, mix(ground, vec3(.95, .94, .915), smoothstep(.1, .5, fz.r)) + lift * .13, inF);
         alb = mix(alb, gold * (.85 + lift * .9) * (.72 + .56 * plas.a), inF * smoothstep(.35, .7, fz.g));
@@ -312,7 +315,7 @@ furnish({ scene, P, RI, bays: bays.bays, piers: bays.piers, tall: !MOBILE, surfa
         void main(){
           float arc = atan(vW.x, -vW.z) * ${rr.toFixed(3)};
           float lit = .66 + .3 * (vN.x * uSg) + .22 * vN.y;             // faces turned to the hall and up are lighter
-          vec2 at = vec2(arc, vW.y + length(vW.xz)) * 1.1; vec4 pl = texture2D(uPlas, at), lf = texture2D(uLeaf, at * 1.6);
+          vec2 at = vec2(arc, vW.y + length(vW.xz)) * 1.1; vec4 pl = texture2D(uPlas, at, -.7), lf = texture2D(uLeaf, at * 1.6, -.7);
           vec3 col = vec3(.93, .915, .885) * lit * (1. + (pl.g - .5) * .3 + (pl.a - .5) * .14);
           if (vK > 1.5) {                                                // dentils, melting to their average far away
             float u = arc / ${(TAU * rr / Math.round(TAU * rr / .115)).toFixed(5)}, w = fwidth(u) + 1e-4, f = abs(fract(u) - .5);
@@ -344,10 +347,10 @@ furnish({ scene, P, RI, bays: bays.bays, piers: bays.piers, tall: !MOBILE, surfa
         vec3 ivory = vec3(.86, .845, .81);
         float in2 = step(0., e) * step(e, 1.);
         vec2 cu = vec2(ang / 6.2831853 * n, e * 2.);
-        vec2 cf = textureGrad(uCof, cu, vec2(dFdx(arc) * n / (6.2831853 * r), dFdx(e) * 2.), vec2(dFdy(arc) * n / (6.2831853 * r), dFdy(e) * 2.)).rg;
+        vec2 cf = textureGrad(uCof, cu, vec2(dFdx(arc) * n / (6.2831853 * r), dFdx(e) * 2.) * .62, vec2(dFdy(arc) * n / (6.2831853 * r), dFdy(e) * 2.) * .62).rg;
         vec3 col = mix(ivory * .8, mix(ivory * cf.r, vec3(.70, .49, .22) * (.62 + .5 * cf.r), smoothstep(.25, .6, cf.g)), in2);
         col = mix(col, vec3(.8, .58, .27), clamp(aaLine(e, .009) + aaLine(e - 1., .009) + aaLine(d - 2.44, .02), 0., 1.));
-        vec4 plas = texture2D(uPlas, vW.xz * .9);
+        vec4 plas = texture2D(uPlas, vW.xz * .9, -.7);
         col *= 1. + (plas.g - .5) * .22 + (plas.r - .5) * .22 + (plas.a - .5) * .16;
         col *= uAmb * (.44 + .3 * smoothstep(.9, 0., d) + .2 * smoothstep(1.4, 2.5, d));
         if (r > l0 && r < l1) {
@@ -357,7 +360,7 @@ furnish({ scene, P, RI, bays: bays.bays, piers: bays.piers, tall: !MOBILE, surfa
           float frame = 1. - smoothstep(.03, .07, min(r - l0, l1 - r));
           // old cast glass: each pane a little different, faintly rippled, darker towards its leads
           float pane = hash(vec2(floor(arc / 1.35 + .5), step(.5, u))), lead = min(.675 - abs(cell), min(min(r - l0, l1 - r), abs(r - (l0 + l1) * .5)));
-          float diff = .87 + .06 * pane + .3 * (texture2D(uPlas, vW.xz * .33 + pane).a - .5) + .12 * (plas.g - .5) - .1 * pow(abs(u - .5) * 2., 2.) - .1 * smoothstep(.12, .0, lead);
+          float diff = .87 + .06 * pane + .3 * (texture2D(uPlas, vW.xz * .33 + pane, -.7).a - .5) + .12 * (plas.g - .5) - .1 * pow(abs(u - .5) * 2., 2.) - .1 * smoothstep(.12, .0, lead);
           vec3 glass = vec3(1., .975, .93) * uAmb * 1.12 * diff;
           col = mix(glass, vec3(.42, .3, .14) * uAmb, clamp(mull + frame, 0., 1.));
         }
@@ -370,6 +373,7 @@ furnish({ scene, P, RI, bays: bays.bays, piers: bays.piers, tall: !MOBILE, surfa
 }
 
 // polished stone floor with a soft reflection
+let mirrored = false;                                               // did this frame redraw the floor's reflection?
 let floor;
 {
   const shader = {
@@ -409,7 +413,7 @@ let floor;
           }
         }
         float band = .5, arc = ang * (uR - 3.7);
-        float fa = fwidth(arc) + fwidth(r);
+        float fa = (fwidth(arc) + fwidth(r)) * .75;
         float detail = clamp(1. - fa * 5., 0., 1.);            // fade fine detail with distance so it never shimmers
         vec3 base; float dull = 0.;                             // dull: joints and stone that take less polish
         // every slab is cut from its own part of the block, turned its own way, and laid by hand, so its reflection tilts a hair
@@ -417,7 +421,7 @@ let floor;
         vec2 q = edge ? vec2(arc / 1.9, r) : vec2(arc + (r - uRI), arc - (r - uRI)) / (S * 1.41421);
         vec2 id = edge ? vec2(floor(q.x), step(band, dw) * 7. + 40.) : floor(q), f = edge ? vec2(fract(q.x) - .5, 0.) : fract(q) - .5;
         float h = hash(id), h2 = hash(id + 31.7);
-        vec2 gx = dFdx(vW.xz), gy = dFdy(vW.xz); float ca = cos(floor(h * 4.) * 1.5708 + .5), sa = sin(floor(h * 4.) * 1.5708 + .5);
+        vec2 gx = dFdx(vW.xz) * .62, gy = dFdy(vW.xz) * .62; float ca = cos(floor(h * 4.) * 1.5708 + .5), sa = sin(floor(h * 4.) * 1.5708 + .5);
         mat2 turn = mat2(ca, sa, -sa, ca) * .62; vec2 local = edge ? vec2(f.x * 1.9, r) : f * S;
         vec4 st = textureGrad(uNero, turn * local + vec2(h, h2) * 7., turn * gx, turn * gy);
         base = vec3(.0074, .0070, .0070) * (.45 + 1.0 * st.g + h * .22) + vec3(.40, .385, .36) * st.r * st.r * (.55 + .45 * h2);
@@ -425,7 +429,7 @@ let floor;
         else {
           vec2 e = .5 - abs(f);                                        // distance to the edges of the slab
           float joint = max(aaLine(e.x, .0042 / S), aaLine(e.y, .0042 / S));
-          float cm = max(e.x, e.y), fw = fwidth(cm) + 1e-4;
+          float cm = max(e.x, e.y), fw = fwidth(cm) * .65 + 1e-4;
           float cab = 1. - smoothstep(.046 - fw, .046 + fw, cm);       // a diamond of white marble where four slabs meet
           float rim = aaLine(cm - .046, .0022) * detail;
           float white = textureGrad(uCarr, local * .9 + h, gx * .9, gy * .9).r;
@@ -460,7 +464,7 @@ let floor;
   floor.material.uniforms.uNero = surfaces.nero; floor.material.uniforms.uCarr = surfaces.carrara;
   // it is blurred by the marble anyway, so in motion it is refreshed every other frame
   const mirror = floor.onBeforeRender; let turn = 0;
-  floor.onBeforeRender = (...a) => { if (!resting && turn++ % 2) return; mirror(...a); };
+  floor.onBeforeRender = (...a) => { if (!resting && turn++ % 2) return; mirrored = true; mirror(...a); };
   scene.add(floor);
 }
 
@@ -587,7 +591,7 @@ const hideable = [...windows.far, ...night.far];                                
     }
     im.computeBoundingSphere();
     const rope = new THREE.Mesh(mergeGeometries(ropes), velvet);
-    im.userData.ang = rope.userData.ang = (k + m / 2) / n * TAU;
+    im.userData.ang = rope.userData.ang = (k + m / 2) / n * TAU; im.userData.half = rope.userData.half = m / 2 / n * TAU; im.userData.rope = rope.userData.rope = true;
     hideable.push(im, rope); scene.add(im, rope);
   }
 }
@@ -716,14 +720,14 @@ const cropOf = ({ crop: [x0, y0, x1, y1] = [0, 0, 1, 1] }) => new THREE.Vector4(
 const paintFS = /* glsl */`
   uniform sampler2D map; uniform float uLamp, uHover, uReady, uAmb, uArch; uniform vec4 uCrop; uniform vec2 uSize; uniform sampler2D uLinen; uniform float uAge; varying vec2 vUv; varying vec3 vE;
   void main() {
-    vec3 c = mix(vec3(.05), texture2D(map, uCrop.xy + vUv * uCrop.zw, -.5).rgb, uReady);
+    vec3 c = mix(vec3(.05), texture2D(map, uCrop.xy + vUv * uCrop.zw, -.9).rgb, uReady);
     c = pow(c, vec3(.88));                                     // open the shadows, which the final grade would otherwise swallow
     // up close the paint has a surface: the weave of the canvas and the ridges of the brush catch the lamp above
     vec2 px = fwidth(vUv); float near = smoothstep(.0022, .0007, max(px.x, px.y));
     if (near > 0. && uReady > .5) {
       vec2 o = vec2(.0011, 0.), u0 = uCrop.xy + vUv * uCrop.zw; const vec3 LUM = vec3(.3, .59, .11);
-      vec2 ridge = vec2(dot(texture2D(map, u0 - o).rgb - texture2D(map, u0 + o).rgb, LUM), dot(texture2D(map, u0 - o.yx).rgb - texture2D(map, u0 + o.yx).rgb, LUM));
-      vec4 li = texture2D(uLinen, vUv * uSize * 3.4);
+      vec2 ridge = vec2(dot(texture2D(map, u0 - o, -.7).rgb - texture2D(map, u0 + o, -.7).rgb, LUM), dot(texture2D(map, u0 - o.yx, -.7).rgb - texture2D(map, u0 + o.yx, -.7).rgb, LUM));
+      vec4 li = texture2D(uLinen, vUv * uSize * 3.4, -.7);
       vec2 tilt = clamp(ridge * .8, -.2, .2) + (li.rg - .5) * .34 + (li.a - .5) * vec2(.05, .16);
       c *= 1. + near * clamp(tilt.y * .55 + tilt.x * .16, -.16, .17);
       c *= 1. - near * li.b * uAge * .3;                       // age cracks, only in the old ones
@@ -915,24 +919,65 @@ scene.add(key, key.target);
 const hemi = new THREE.HemisphereLight(0xf4f1ec, 0x6f6a64, 0);
 const sun = new THREE.DirectionalLight(0xffeed6, 0);
 scene.add(hemi, sun, sun.target);
+// the building stands still: only the camera and the travelling lights are ever placed again
+scene.traverse(o => { if (o.isLight || o === key.target || o === sun.target || o === scene) return; o.updateMatrix(); o.matrixAutoUpdate = false; });
 
 /* ───────────────────────── Post ───────────────────────── */
 // The hall is drawn once into a multisampled buffer (a compact float format, half the memory of the usual one).
 // A quarter-size copy is blurred for a faint glow, and one last pass does everything else: glow, tone, grade, fade.
-// Two ways to draw. While you move: fewer pixels, so it stays fluid. The moment you stand still: full resolution,
-// and every new frame is nudged by a fraction of a pixel and averaged in, which smooths edges, carving and
-// distant patterns far better than any single frame could.
+// Two ways to draw. While you move, each frame draws part of the pixels and `resolve` below works them into the sharp
+// picture you already have. The moment you stand still: full resolution, and every new frame is nudged by a fraction
+// of a pixel and averaged in, which smooths edges, carving and distant patterns far better than any single frame could.
 const HDR = renderer.extensions.has('EXT_color_buffer_float')
   ? { format: THREE.RGBFormat, type: THREE.HalfFloatType, internalFormat: 'R11F_G11F_B10F' }
   : { type: THREE.HalfFloatType };                                  // some older phones cannot draw into the compact format
-const sceneRT = new THREE.WebGLRenderTarget(4, 4, { ...HDR, samples: MOBILE ? 2 : 4 }), restRT = new THREE.WebGLRenderTarget(4, 4, { ...HDR, samples: 2 });
-const accum = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
+const sceneRT = new THREE.WebGLRenderTarget(4, 4, { ...HDR, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: new THREE.DepthTexture(4, 4) }), restRT = new THREE.WebGLRenderTarget(4, 4, { ...HDR, samples: 2 });
+let accum = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false }), spare = accum.clone();   // the finished picture; its alpha remembers depth
 const glowA = new THREE.WebGLRenderTarget(4, 4, { ...HDR, depthBuffer: false }), glowB = glowA.clone();
 const QUAD_VS = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
 const pass = (uniforms, fragmentShader) => new FullScreenQuad(new THREE.ShaderMaterial({ uniforms, vertexShader: QUAD_VS, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false }));
 const blend = pass({ tMap: { value: restRT.texture }, uA: { value: 1 } }, `uniform sampler2D tMap; uniform float uA; varying vec2 vUv;
   void main(){ vec3 c = texture2D(tMap, vUv).rgb; if (any(isnan(c)) || any(isinf(c))) c = vec3(0.); gl_FragColor = vec4(min(c, 12.), uA); }`);
-blend.material.transparent = true; blend.material.blending = THREE.NormalBlending;
+Object.assign(blend.material, { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
+// The sharp picture in motion. Each moving frame samples slightly different points; this pass carries the finished
+// picture along with your step (the depth of every point says exactly where it was a moment ago) and refines it with
+// the new samples. So walking is as crisp as standing still, though each frame draws only part of the pixels.
+const resolve = pass({ tNow: { value: sceneRT.texture }, tDepth: { value: sceneRT.depthTexture }, tOld: { value: null }, uLow: { value: new THREE.Vector2() }, uFull: { value: new THREE.Vector2() }, uJit: { value: new THREE.Vector2() },
+  uBack: { value: new THREE.Matrix4() }, uNF: { value: new THREE.Vector2() }, uFresh: { value: 1 } }, `
+  uniform sampler2D tNow, tDepth, tOld; uniform vec2 uLow, uFull, uJit, uNF; uniform mat4 uBack; uniform float uFresh; varying vec2 vUv;
+  vec3 squash(vec3 c) { return c / (1. + max(c.r, max(c.g, c.b))); }             // so a glint cannot outshout its neighbours
+  vec3 unsquash(vec3 c) { return c / max(1. - max(c.r, max(c.g, c.b)), .02); }
+  vec3 at(ivec2 p) { return squash(min(max(texelFetch(tNow, p, 0).rgb, 0.), 12.)); }
+  vec3 old(vec2 uv) {                                             // Catmull-Rom: moving a picture this way does not soften it
+    vec2 px = uv * uFull, c = floor(px - .5) + .5, f = px - c;
+    const float A = -.6; vec2 w0 = A * f * (1. - f) * (1. - f), w1 = 1. + f * f * ((A + 2.) * f - A - 3.), w3 = A * f * f * (1. - f), w2 = 1. - w0 - w1 - w3, w12 = w1 + w2;
+    vec2 a = (c - 1.) / uFull, b = (c + w2 / w12) / uFull, d = (c + 2.) / uFull;
+    vec4 s = vec4(texture2D(tOld, vec2(b.x, a.y)).rgb, 1.) * w12.x * w0.y + vec4(texture2D(tOld, vec2(a.x, b.y)).rgb, 1.) * w0.x * w12.y + vec4(texture2D(tOld, b).rgb, 1.) * w12.x * w12.y
+      + vec4(texture2D(tOld, vec2(d.x, b.y)).rgb, 1.) * w3.x * w12.y + vec4(texture2D(tOld, vec2(b.x, d.y)).rgb, 1.) * w12.x * w3.y;
+    return max(s.rgb / s.a, 0.); }
+  void main() {
+    // the nearest new sample and its four neighbours, each weighed by how close it falls to this very pixel
+    vec2 q = vUv * uLow - uJit; ivec2 i = clamp(ivec2(floor(q)), ivec2(1), ivec2(uLow) - 2); vec2 f = q - vec2(i) - .5; float k = uFull.x / uLow.x;
+    vec3 c0 = at(i), c1 = at(i + ivec2(1, 0)), c2 = at(i - ivec2(1, 0)), c3 = at(i + ivec2(0, 1)), c4 = at(i - ivec2(0, 1));
+    float d0 = dot(f, f); vec4 dn = d0 + 1. + 2. * vec4(-f.x, f.x, -f.y, f.y);
+    vec4 wn = max(1. - .8 * k * k * dn, 0.), wf = max(1. - .5 * dn, 0.); wn *= wn; wn *= wn; wf *= wf; wf *= wf;
+    float w0 = max(1. - .8 * k * k * d0, 0.), v0 = max(1. - .5 * d0, 0.); w0 *= w0; w0 = w0 * w0 + 1e-4; v0 *= v0; v0 = v0 * v0 + 1e-4;
+    vec3 now = (c0 * w0 + c1 * wn.x + c2 * wn.y + c3 * wn.z + c4 * wn.w) / (w0 + dot(wn, vec4(1.))), first = (c0 * v0 + c1 * wf.x + c2 * wf.y + c3 * wf.z + c4 * wf.w) / (v0 + dot(wf, vec4(1.)));
+    vec3 lo = min(c0, min(min(c1, c2), min(c3, c4))), hi = max(c0, max(max(c1, c2), max(c3, c4))); float sure = w0;
+    float z = min(texelFetch(tDepth, i, 0).r, min(min(texelFetch(tDepth, i + ivec2(1), 0).r, texelFetch(tDepth, i - ivec2(1), 0).r), min(texelFetch(tDepth, i + ivec2(1, -1), 0).r, texelFetch(tDepth, i + ivec2(-1, 1), 0).r)));
+    float far = uNF.x * uNF.y / (uNF.y - z * (uNF.y - uNF.x));
+    vec4 b = uBack * vec4(vUv * 2. - 1., z * 2. - 1., 1.); vec2 was = b.xy / b.w * .5 + .5; float age = 0.;
+    float lost = b.w <= 0. || any(lessThan(was, vec2(0.))) || any(greaterThan(was, vec2(1.))) ? 1. : uFresh;
+    if (lost < 1.) {                                              // was something else standing there a moment ago?
+      float m = texelFetch(tOld, clamp(ivec2(was * uFull), ivec2(0), ivec2(uFull) - 1), 0).a;     // whole part: how far away, fraction: how long seen
+      lost = max(lost, smoothstep(.92, .84, exp2((floor(m) - 39.5) / 20.) / (b.w * far)));
+      age = fract(m) * 8. * (1. - lost);
+    }
+    float young = age > 6.5 ? 0. : 1. / (age + 1.);               // what has just come into view settles within a few frames
+    vec3 h = first;
+    if (lost < 1.) { vec3 slack = (hi - lo) * .35 * (1. - lost) + .006; h = clamp(squash(old(was)), lo - slack, hi + slack); }
+    gl_FragColor = vec4(unsquash(max(mix(h, mix(now, first, max(lost, young)), max(max(lost, young * .8), .01 + .21 * sure)), 0.)), floor(log2(max(far, .3)) * 20. + 40.) + min(age + 1., 7.) / 8.);
+  }`);
 const bright = pass({ tMap: { value: sceneRT.texture }, uPx: { value: new THREE.Vector2() } }, `uniform sampler2D tMap; uniform vec2 uPx; varying vec2 vUv;
   vec3 g(vec2 o){ vec3 c = texture2D(tMap, vUv + o * uPx).rgb; if (any(isnan(c)) || any(isinf(c))) c = vec3(0.); c = min(c, 6.); return c * smoothstep(.9, 1.15, max(c.r, max(c.g, c.b))); }
   void main(){ gl_FragColor = vec4((g(vec2(-1., -1.)) + g(vec2(1., -1.)) + g(vec2(-1., 1.)) + g(vec2(1., 1.))) * .25, 1.); }`);
@@ -942,16 +987,19 @@ const blur = pass({ tMap: { value: null }, uDir: { value: new THREE.Vector2() } 
     c += (texture2D(tMap, vUv + uDir * 3.29).rgb + texture2D(tMap, vUv - uDir * 3.29).rgb) * .0945;
     c += (texture2D(tMap, vUv + uDir * 5.18).rgb + texture2D(tMap, vUv - uDir * 5.18).rgb) * .0104;
     gl_FragColor = vec4(c, 1.); }`);
-const finish = pass({ tMap: { value: sceneRT.texture }, tGlow: { value: glowA.texture }, uGlow: { value: .16 }, uAspect: { value: 1 }, tPrev: { value: null }, uMix: { value: 0 }, uSoft: { value: new THREE.Vector2() } }, `
-  uniform sampler2D tMap, tGlow, tPrev; uniform float uGlow, uAspect, uMix; uniform vec2 uSoft; varying vec2 vUv;
+const finish = pass({ tMap: { value: sceneRT.texture }, tGlow: { value: glowA.texture }, uGlow: { value: .16 }, uAspect: { value: 1 }, tPrev: { value: null }, uMix: { value: 0 }, uCrisp: { value: 0 }, uPx: { value: new THREE.Vector2() } }, `
+  uniform sampler2D tMap, tGlow, tPrev; uniform float uGlow, uAspect, uMix, uCrisp; uniform vec2 uPx; varying vec2 vUv;
   vec3 neutral(vec3 c) {                                          // after Khronos PBR Neutral: keeps the colours of the paintings true
     float x = min(c.r, min(c.g, c.b)); c -= (x < .08 ? x - 6.25 * x * x : .04) * .45;   // the full toe would sink the shadows of dark paintings
     float p = max(c.r, max(c.g, c.b)); if (p < .76) return c;
     float n = 1. - .0576 / (p + .24 - .76); c *= n / p; return mix(vec3(n), c, 1. / (.15 * (p - n) + 1.)); }
   void main(){
-    vec3 c;
-    if (uSoft.x > 0.) c = .25 * (min(texture2D(tMap, vUv + uSoft * vec2(.4, 1.)).rgb, 4.) + min(texture2D(tMap, vUv + uSoft * vec2(-1., .4)).rgb, 4.) + min(texture2D(tMap, vUv + uSoft * vec2(-.4, -1.)).rgb, 4.) + min(texture2D(tMap, vUv + uSoft * vec2(1., -.4)).rgb, 4.));
-    else c = texture2D(tMap, vUv).rgb;
+    vec3 c = texture2D(tMap, vUv).rgb;
+    if (uCrisp > 0.) {                                            // gives back what moving a picture costs it, never beyond what its neighbours allow
+      vec3 n = texture2D(tMap, vUv + vec2(0., uPx.y)).rgb, s = texture2D(tMap, vUv - vec2(0., uPx.y)).rgb, e = texture2D(tMap, vUv + vec2(uPx.x, 0.)).rgb, w = texture2D(tMap, vUv - vec2(uPx.x, 0.)).rgb;
+      vec3 lo = min(c, min(min(n, s), min(e, w))), hi = max(c, max(max(n, s), max(e, w))), room = (hi - lo) * .5;
+      c = clamp(c + (c * 4. - n - s - e - w) * uCrisp, max(lo - room, 0.), hi + room);
+    }
     if (any(isnan(c)) || any(isinf(c))) c = vec3(0.);
     c = neutral(clamp(c, 0., 12.) + texture2D(tGlow, vUv).rgb * uGlow);
     c = mix(c * 12.92, 1.055 * pow(max(c, vec3(.0031308)), vec3(1. / 2.4)) - .055, step(.0031308, c));
@@ -965,35 +1013,49 @@ const finish = pass({ tMap: { value: sceneRT.texture }, tGlow: { value: glowA.te
 const prevRT = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });
 finish.uniforms = finish.material.uniforms;
 // share of full resolution used in motion, learned separately for the hall and for close-ups, which are lighter
-const scales = MOBILE ? { walk: .76, focus: .9 } : { walk: .8, focus: .95 };
+const scales = MOBILE ? { walk: .74, focus: .82 } : { walk: .72, focus: .82 }, SCALE_MIN = .6, SCALE_LOW = .5;
 const scaleNow = () => mode === 'focus' ? 'focus' : 'walk';
 function fitMotion() { const k = scales[scaleNow()], w = Math.round(accum.width * k), h = Math.round(accum.height * k); if (sceneRT.width !== w || sceneRT.height !== h) sceneRT.setSize(w, h); }
-let shots = 0;                                                     // frames averaged so far in the resting picture
-const restart = () => { shots = 0; };
+const CRISP = { v: .09 };                                           // sharpening of the picture in motion
+let crisp = 0, beat = 0, shots = 0;                                                     // frames averaged so far in the resting picture
+const restart = () => { shots = Math.min(shots, 3); };
+let fresh = true;                                                  // nothing to carry over: a new size, a new place, a reset card
+const eyeNow = new THREE.Matrix4(), eyeWas = new THREE.Matrix4();
 function sizeScene() {
   const p = renderer.getPixelRatio(), w = Math.floor(innerWidth * p), h = Math.floor(innerHeight * p);
-  restRT.setSize(w, h); accum.setSize(w, h); sceneRT.setSize(Math.round(w * scales.walk), Math.round(h * scales.walk));
+  restRT.setSize(w, h); accum.setSize(w, h); spare.setSize(w, h); sceneRT.setSize(Math.round(w * scales.walk), Math.round(h * scales.walk));
   glowA.setSize(w >> 2, h >> 2); glowB.setSize(w >> 2, h >> 2);
   bright.material.uniforms.uPx.value.set(1.5 / w, 1.5 / h);
-  finish.uniforms.uAspect.value = innerWidth / innerHeight; restart();
+  finish.uniforms.uAspect.value = innerWidth / innerHeight; finish.uniforms.uPx.value.set(1 / w, 1 / h); fresh = true; shots = 0;
 }
 sizeScene();
 const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
 function draw(rt) { renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, camera); }
 function render(rest = false) {
-  let src = sceneRT;
+  mirrored = false;
+  const v = camera.view, jx = halton(beat % 32 + 1, 2) - .5, jy = halton(beat % 32 + 1, 3) - .5; beat++;
+  const nudge = (px, py) => camera.setViewOffset(v.fullWidth, v.fullHeight, v.offsetX + px, v.offsetY + py, innerWidth, innerHeight), ox = v.offsetX, oy = v.offsetY;
+  camera.updateMatrixWorld(); eyeNow.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
   if (rest) {
-    const p = renderer.getPixelRatio(), v = camera.view;
-    camera.setViewOffset(v.fullWidth, v.fullHeight, offX + (halton(shots % 32 + 1, 2) - .5) / p, offY + (halton(shots % 32 + 1, 3) - .5) / p, innerWidth, innerHeight);
-    draw(restRT);
+    const p = renderer.getPixelRatio();
+    nudge(jx / p, jy / p); draw(restRT);
     blend.material.uniforms.uA.value = Math.max(1 / (shots + 1), .09);
     renderer.autoClear = false; renderer.setRenderTarget(accum); blend.render(renderer); renderer.autoClear = true;
-    camera.setViewOffset(v.fullWidth, v.fullHeight, offX, offY, innerWidth, innerHeight);
-    shots++; src = accum;
-  } else { shots = 0; fitMotion(); draw(sceneRT); }
-  finish.uniforms.uSoft.value.set(rest ? 0 : .33 / sceneRT.width, rest ? 0 : .33 / sceneRT.height);
-  bright.material.uniforms.tMap.value = finish.uniforms.tMap.value = src.texture;
-  if (finish.uniforms.uGlow.value) {
+    shots++;
+  } else {
+    fitMotion(); nudge(jx * innerWidth / sceneRT.width, jy * innerHeight / sceneRT.height); draw(sceneRT);
+    const u = resolve.material.uniforms;
+    u.tOld.value = accum.texture; u.uLow.value.set(sceneRT.width, sceneRT.height); u.uFull.value.set(accum.width, accum.height);
+    u.uJit.value.set(jx, -jy); u.uNF.value.set(camera.near, camera.far); u.uFresh.value = fresh ? 1 : 0;
+    u.uBack.value.copy(eyeNow).invert().premultiply(eyeWas);
+    renderer.setRenderTarget(spare); resolve.render(renderer); [accum, spare] = [spare, accum]; shots = 3;
+  }
+  camera.setViewOffset(v.fullWidth, v.fullHeight, ox, oy, innerWidth, innerHeight);
+  // the soft halo round the lamps and the floor's reflection take turns while you move, so no frame carries both
+  const halo = rest || fresh || !mirrored;
+  eyeWas.copy(eyeNow); fresh = false; crisp += ((rest ? 0 : CRISP.v) - crisp) * .14; finish.uniforms.uCrisp.value = crisp > .002 ? crisp : 0;
+  bright.material.uniforms.tMap.value = finish.uniforms.tMap.value = accum.texture;
+  if (halo && finish.uniforms.uGlow.value) {
     renderer.setRenderTarget(glowA); bright.render(renderer);
     const u = blur.material.uniforms;
     for (const k of [1, 2.2]) {
@@ -1010,7 +1072,7 @@ function dissolve() {
   prevRT.setSize(accum.width, accum.height);
   u.uMix.value = 0; u.tPrev.value = null;
   renderer.setRenderTarget(prevRT); finish.render(renderer); renderer.setRenderTarget(null);
-  u.tPrev.value = prevRT.texture; melt = 1; u.uMix.value = 1;
+  u.tPrev.value = prevRT.texture; melt = 1; u.uMix.value = 1; fresh = true;
 }
 
 /* ───────────────────────── State ───────────────────────── */
@@ -1034,7 +1096,7 @@ let cp, cl;
 
 const portrait = () => innerWidth < innerHeight;
 let ph = null;                                                       // the pose in use, eased from one painting to the next
-if (/[?&]tune\b/.test(location.search)) { setTimeout(() => { window.Q = Q; window.G = { settle: () => { settle = true; }, closeUp, stage, STAGE, stages, turnTo, get tu() { return tu; }, clearArea, travel, renderer, render, works, items, R, RI, step, focus, get yaw() { return yaw; }, camera, sceneRT, scene, floor, finish, glowA, dust, setPixels, beams, restRT, night, get shots() { return shots; }, scales, fitTitle, get resting() { return resting; } }; }); }
+if (/[?&]tune\b/.test(location.search)) { setTimeout(() => { window.Q = Q; window.G = { settle: () => { settle = true; }, closeUp, stage, STAGE, stages, turnTo, get tu() { return tu; }, get melt() { return melt; }, get accum() { return accum; }, resolve, CRISP, scales, clearArea, travel, renderer, render, works, items, R, RI, step, focus, get yaw() { return yaw; }, camera, sceneRT, scene, floor, finish, glowA, dust, beams, restRT, night, get shots() { return shots; }, scales, fitTitle, get resting() { return resting; } }; }); }
 // the resting lens; in close-up it may widen so a large painting fits a narrow screen
 const baseFov = () => portrait() ? (ph ? ph.fov : 52) : innerWidth < 900 ? 66 : 60;
 let fovTarget = baseFov();
@@ -1248,7 +1310,7 @@ const railPos = (() => {
     return `<button class="rail-wing" data-w="${k}" style="left:${(mid * 100).toFixed(2)}%" title="${esc(wg.name)}">${wg.no}</button>`;
   }).join('');
   $('#rail-total').textContent = total;
-  $('#rail-track').addEventListener('click', e => { const b = e.target.closest('.tick'); if (b) walkTo(works[+b.dataset.i]); });
+  $('#rail-track').addEventListener('click', e => { const b = e.target.closest('.tick'); if (!b) return; if (e.detail) b.blur(); walkTo(works[+b.dataset.i]); });   // a mouse click must not leave its label standing
   $('#rail-wings').addEventListener('click', e => {
     const b = e.target.closest('.rail-wing'); if (!b) return;
     travel(items.find(x => x.kind === 'wing' && x.wing === WINGS[+b.dataset.w]));
@@ -1933,17 +1995,23 @@ const lastCam = new THREE.Vector3(), lastLook = new THREE.Vector3();
 // The moving picture adapts to the device: if it cannot keep up, it uses fewer pixels; with time to spare, more.
 // Nothing is ever switched off, and the resting picture is always drawn in full.
 const Q = { t0: 0, last: 0, gaps: [], good: 0, hold: false };
-function setPixels(p) { renderer.setPixelRatio(p); renderer.setSize(innerWidth, innerHeight); sizeScene(); }
 function govern(now) {
   if (Q.hold || !loadDone || document.hidden || mode === 'intro' || now - openedAt < 5000) return;
   if (now - Q.last > 200) { Q.t0 = now; Q.last = now; Q.gaps.length = 0; return; }
   Q.gaps.push(now - Q.last); Q.last = now;
   if (now - Q.t0 < 900) return;
   const fps = 1000 * Q.gaps.length / (now - Q.t0); Q.t0 = now; Q.gaps.length = 0;
-  const key = scaleNow(), moveScale = scales[key]; let to = moveScale;
-  if (fps < 50) { to = Math.max(key === 'focus' ? .7 : .55, moveScale * (fps < 34 ? .8 : .9)); Q.good = 0; }
-  else if (fps > 57 && ++Q.good >= 3) { to = Math.min(1, moveScale * 1.07); Q.good = 0; }
-  if (Math.abs(to - moveScale) > .01) scales[key] = to;
+  const key = scaleNow(), k = scales[key], at = Q[key] ??= { from: 0, top: k, held: 0, slow: 0 };
+  if (at.held && fps > at.held * .8 && fps < at.held * 1.25) return;           // a pace the device itself is keeping
+  at.held = 0;
+  if (fps < 50) {
+    Q.good = 0;
+    if (!at.from) { at.from = fps; at.top = k; }
+    if (k > SCALE_MIN + .01) { scales[key] = Math.max(SCALE_MIN, k * (fps < 34 ? .85 : .93)); return; }
+    // Far fewer pixels and no faster: a battery saver or a busy phone sets this pace, not the picture. Give the clarity back.
+    if (fps < at.from * 1.08) { scales[key] = at.top; at.held = fps; at.from = 0; return; }
+    if (k > SCALE_LOW && fps < 36 && ++at.slow >= 2) scales[key] = SCALE_LOW;                    // it helped, but the device is still out of breath
+  } else { at.slow = 0; if (fps > 57) { at.from = 0; if (++Q.good >= 3) { scales[key] = Math.min(1, k * 1.07); Q.good = 0; } } }
 }
 const tmp = new THREE.Vector3(), lc = new THREE.Color();
 // a critically damped spring: starts and stops softly, never overshoots. Returns [how far to move, new speed]
@@ -2034,8 +2102,9 @@ function frame(now) {
   hemi.intensity = amb * .7;
   // from anywhere in the hall the inner wall hides everything further round than this
   const here = cp[0];
-  for (const m of hideable) m.visible = Math.abs(wrap(m.userData.ang - here)) < 1.15;
-  for (const w of works) { const v = Math.abs(wrap(w.theta - here)) < 1.1; if (w.group.visible !== v) w.group.visible = v; beams[w.lamp].visible = v; }
+  const bend1 = Math.acos(Math.min(1, RI / Math.max(RI, cp[1]))), hug = bend1 + .25, reach = bend1 + Math.acos(RI / R) + .05;
+  for (const m of hideable) { const u = m.userData, a = Math.abs(wrap(u.ang - here)) - (u.half || 0); m.visible = a < (u.hug ? hug : u.rope ? reach : 1.15); }
+  for (const w of works) { const v = Math.abs(wrap(w.theta - here)) < reach; if (w.group.visible !== v) w.group.visible = v; beams[w.lamp].visible = v; }
   // before the house lights rise, stone and metal see only the lamps that are already on
   let on = 0, seen = 0; for (const w of works) if (w.group.visible) { on += lampI[w.lamp]; seen++; }
   const glimmer = .04 + .06 * on / Math.max(1, seen) * (1 - amb);

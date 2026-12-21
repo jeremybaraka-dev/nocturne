@@ -76,7 +76,7 @@ export function buildWindows({ scene, P, RI, shared, layout, tall, surfaces }) {
         vec3 r = normalize(vec3(w.x, 0., w.z)); vN = vec3(dot(vN, r), vN.y, dot(vN, vec3(-r.z, 0., r.x))); gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `uniform float uAmb; uniform sampler2D uCarr, uLeaf; varying vec3 vN; varying float vK, vIn; varying vec2 vC;
       void main(){ vec3 n = normalize(vN); float lit = .56 + .3 * n.x + .2 * n.y;
-        vec3 c = mix(vec3(.16, .165, .18), vec3(.99, .97, .935), texture2D(uCarr, vC * .75).r) * lit; vec4 lf = texture2D(uLeaf, vC * 2.);
+        vec3 c = mix(vec3(.16, .165, .18), vec3(.99, .97, .935), texture2D(uCarr, vC * .75, -.7).r) * lit; vec4 lf = texture2D(uLeaf, vC * 2., -.7);
         if (vK > .5) c = mix(vec3(.3, .18, .05), vec3(1., .78, .42), clamp(lit * 1.3 - .22 + (lf.r - .5) * .5, 0., 1.)) * (1. - .4 * lf.g);
         c = c * uAmb * (1. - .35 * vIn) + vec3(.145, .185, .265) * vIn * (.45 + .3 * abs(n.z)) * (1. - .5 * uAmb) + vec3(.012, .017, .03);
         gl_FragColor = vec4(c, 1.); }`,
@@ -100,7 +100,7 @@ export function buildWindows({ scene, P, RI, shared, layout, tall, surfaces }) {
     for (let k = 0; k < list.length; k += 4) {
       const part = list.slice(k, k + 4), m = new THREE.InstancedMesh(geo, mat, part.length), o = new THREE.Object3D();
       part.forEach((a, i) => { o.rotation.y = -a; o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
-      m.computeBoundingSphere(); m.userData.ang = part.reduce((q, a) => q + a, 0) / part.length; far.push(m); scene.add(m);
+      m.computeBoundingSphere(); Object.assign(m.userData, { ang: part.reduce((q, a) => q + a, 0) / part.length, half: (part.at(-1) - part[0]) / 2, hug: true }); far.push(m); scene.add(m);
     }
   };
   turn(bays, frame, stone); turn(bays, pane, glass);

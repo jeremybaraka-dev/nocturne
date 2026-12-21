@@ -123,7 +123,8 @@ function benchParts(tall) {
   return { velvet, gilt };
 }
 
-export function furnish({ scene, P, RI, bays, piers, tall, surfaces, chunks }) {
+export function furnish({ scene, P, RI, bays, piers, tall, surfaces, chunks: lay }) {
+  const chunks = (...a) => { for (const m of lay(...a)) m.userData.hug = true; };                   // it stands against the inner wall
   const marble = surfaces.marble(new THREE.MeshStandardMaterial({ color: 0xa4a6aa, roughness: .2, metalness: 0, vertexColors: true }), 1.7);
   const gilt = surfaces.gild(new THREE.MeshStandardMaterial({ color: 0xc8a565, roughness: .27, metalness: 1, vertexColors: true }), .8, 3.4);
   const petals = new THREE.MeshStandardMaterial({ color: 0xe9e1d6, roughness: .8, metalness: 0, vertexColors: true, side: THREE.DoubleSide });

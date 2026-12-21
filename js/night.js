@@ -2,6 +2,7 @@
 // the sea, a coast with village lights, mountains and clouds. The sky is painted once, in high quality,
 // into a panorama when the page opens; the water is live and reflects it.
 import * as THREE from 'three';
+import { weld } from './weld.js?v=132';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
@@ -163,11 +164,13 @@ export function buildNight({ scene, renderer, P, RI, shared, bays, tall }) {
   const o = new THREE.Object3D(), far = [];
   // layer 1 is seen by you but left out of the floor's reflection, where nobody would notice it
   const chunks = (list, geo, mat, size, place, layer = 1) => {
+    geo = weld(geo); const made = [];
     for (let k = 0; k < list.length; k += size) {
       const part = list.slice(k, k + size), m = new THREE.InstancedMesh(geo, mat, part.length);
       part.forEach((a, i) => { o.scale.set(1, 1, 1); o.rotation.set(0, -a, 0); place(o, a); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
-      m.layers.set(layer); m.computeBoundingSphere(); m.userData.ang = part.reduce((q, a) => q + a, 0) / part.length; far.push(m); scene.add(m);
+      m.layers.set(layer); m.computeBoundingSphere(); m.userData.ang = part.reduce((q, a) => q + a, 0) / part.length; m.userData.half = (part.at(-1) - part[0]) / 2; far.push(m); made.push(m); scene.add(m);
     }
+    return made;
   };
   chunks(places, baluster, stone, 26, (q, a) => q.position.copy(P(a, rail, .14)));
   const plain = g => { const t = g.index ? g.toNonIndexed() : g; t.deleteAttribute('uv'); return t; };

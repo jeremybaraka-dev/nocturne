@@ -27,7 +27,7 @@ It holds up under a crowd because there is no server code at all. The page, styl
 - every module is preloaded in parallel, and three.js is the minified build
 - the loader waits only for light 500px images of the paintings near the entrance
 - sharper images stream in nearest-first, and only for the closest paintings (8 on a phone, 16 on a computer), so graphics memory stays small; the one you step up to gets the sharpest version of all
-- standing still, the picture is drawn in full resolution and refined over many frames, so edges and carving are perfectly smooth; while you move it uses fewer pixels, and how many adapts to the device. In a close-up the graphics chip then rests completely
+- standing still, the picture is drawn in full resolution and refined over many frames, so edges and carving are perfectly smooth; while you move, each frame draws only part of the pixels and works them into the sharp picture already on screen, following every point as you pass it, so walking stays as crisp as standing still. How many pixels are drawn anew adapts to the device; if drawing fewer does not help (a battery saver, say), the clarity is given back. In a close-up the graphics chip then rests completely
 - the night sky is painted once when the page opens, and only the water is live
 
 ## Getting around
@@ -47,7 +47,7 @@ Phones get the same walk down the hall, composed for a tall screen:
 - close-ups are straight on and fill the space above a slim sheet, whose height never changes; date, size and museum sit in their own Details tab
 - a full-width header with an index button and a menu of the four rooms; a slim caption that never changes height, so the art never shifts
 - the view gives under your finger and one swipe is one painting: swipe left or up to walk on, tap a painting to step closer, drag the card down to step back
-- a lighter renderer (fewer pixels, less multisampling, a smaller reflection) for phone graphics chips
+- a lighter renderer (fewer new pixels per frame, a smaller reflection) for phone graphics chips
 
 To preview the phone hall on a desktop browser, add `?mobile` to the address and make the window tall and narrow.
 
@@ -66,6 +66,7 @@ To preview the phone hall on a desktop browser, add `?mobile` to the address and
 | `js/works.js` | The collection: titles, artists, dates, meanings and image sources |
 | `js/windows.js` | The window wall: arched surrounds, glazing bars and glass |
 | `js/night.js` | The world outside: terrace, cypresses, sea, coast, moon and clouds |
+| `js/weld.js` | Stores shared corners of the 3D shapes once, which makes them much quicker to draw |
 | `js/furniture.js` | Marble urns with roses, and the velvet benches |
 | `js/surface.js` | The materials: marble, silk, plaster, gold leaf, brass, linen, velvet, and the light they reflect |
 | `assets/surfaces.webp` | The sheet of texture tiles used by `js/surface.js` |
