@@ -114,7 +114,7 @@ const CARVE = {
   // Dutch ripple moulding: fine waves cut into black wood, with a smooth polished crown
   ebony: (u, v) => {
     const band = (a, b) => Math.max(0, 1 - Math.abs((v - (a + b) / 2) / ((b - a) / 2)) ** 6);
-    return Math.max(band(.16, .34), band(.8, .96)) * (.5 + .5 * Math.sin(u * Math.PI * 2 * 26)) * .5;
+    return Math.max(band(.16, .34), band(.8, .96)) * (.5 + .5 * Math.sin(u * Math.PI * 2 * 15)) * .3;
   },
   lip: (u, v, asp) => bead(u, v, 14, .06, .03, asp) * .8,
 };
@@ -133,7 +133,7 @@ export function carving(kind, t, aniso, N = 512) {
     nd[k] = (nx * l * .5 + .5) * 255; nd[k + 1] = (ny * l * .5 + .5) * 255; nd[k + 2] = (l * .5 + .5) * 255; nd[k + 3] = 255;
     // crevices keep old warm patina, raised parts are burnished by time
     const around = (at(i + 6, j) + at(i - 6, j) + at(i, j + 6) + at(i, j - 6)) / 4, occ = Math.min(1, Math.max(0, (around - h) * 1.6));
-    const g = wood ? 1 : .86 + .14 * h - .5 * occ;
+    const g = wood ? .74 + .2 * Math.sin(j * .55 + Math.sin(i * Math.PI * 2 / N * 2) * 1.6 + Math.sin(j * .13) * 3.) * (.5 + .5 * Math.sin(j * .07)) + .1 * h : .86 + .14 * h - .5 * occ;   // wood grain runs along the frame
     cd[k] = 255 * Math.min(1, g + .03 * occ); cd[k + 1] = 255 * g * (1 - .1 * occ); cd[k + 2] = 255 * g * (1 - .22 * occ); cd[k + 3] = 255;
     const n = Math.sin(i * 12.9898 + j * 78.233) * 43758.5453, grain = fr(n) * .08;
     rd[k] = 255; rd[k + 1] = 255 * Math.min(1, .72 + .5 * occ + grain - .22 * h); rd[k + 2] = 255; rd[k + 3] = 255;

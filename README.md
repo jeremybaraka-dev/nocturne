@@ -1,6 +1,6 @@
 # Nocturne
 
-A night gallery you can walk through in the browser, for paintings that mean more than they show. Fifty-seven public-domain works, from *Stańczyk* and the *Allegory of Satan* to *The Last Supper*, hang along the outer wall of a curving, lamp-lit hall; opposite them, tall arched windows look out on a moonlit sea. They are grouped by idea: Good & Evil, Faith & Doubt, Death & Time, and Power & Ruin. The art is always on your left as you walk, so the next painting is always to the right. Step up to any painting to read what it means and find the detail that gives it away, then inspect every brushstroke in a zoomable high-resolution view.
+A night gallery you can walk through in the browser, for paintings that mean more than they show. Sixty public-domain works, from *Stańczyk* and the *Allegory of Satan* to *The Last Supper*, hang along the outer wall of a curving, lamp-lit hall; opposite them, tall arched windows look out on a moonlit sea. They are grouped by idea: Good & Evil, Faith & Doubt, Death & Time, and Power & Ruin. The art is always on your left as you walk, so the next painting is always to the right. Step up to any painting to read what it means and find the detail that gives it away, then inspect every brushstroke in a zoomable high-resolution view.
 
 ## Run it
 
@@ -27,8 +27,8 @@ It holds up under a crowd because there is no server code at all. The page, styl
 - every module is preloaded in parallel, and three.js is the minified build
 - the loader waits only for light 500px images of the paintings near the entrance
 - sharper images stream in nearest-first, and only for the closest paintings (8 on a phone, 16 on a computer), so graphics memory stays small; the one you step up to gets the sharpest version of all
-- quality adapts to the device: if it cannot hold a smooth frame rate, it steps down a notch at a time (fewer pixels, then no floor reflection, then no glow) and never flickers back. A steady 30fps battery-saver cap is recognised and left alone
-- on phones the hall renders at half rate when nothing moves, which saves battery
+- standing still, the picture is drawn in full resolution and refined over many frames, so edges and carving are perfectly smooth; while you move it uses fewer pixels, and how many adapts to the device. In a close-up the graphics chip then rests completely
+- the night sky is painted once when the page opens, and only the water is live
 
 ## Getting around
 
@@ -61,7 +61,9 @@ To preview the phone hall on a desktop browser, add `?mobile` to the address and
 | `style.css` | All styling, including the phone layout |
 | `js/main.js` | The hall, camera, input, loader and interface |
 | `js/works.js` | The collection: titles, artists, dates, meanings and image sources |
-| `js/windows.js` | The window wall: moonlit sky and sea, surrounds, urns and benches |
+| `js/windows.js` | The window wall: arched surrounds, glazing bars and glass |
+| `js/night.js` | The world outside: terrace, cypresses, sea, coast, moon and clouds |
+| `js/furniture.js` | Marble urns with roses, and the velvet benches |
 | `js/ornament.js` | The damask, frieze, coffers and frame carving, all drawn in code |
 | `js/audio.js` | The synthesised light-switch sounds |
 

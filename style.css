@@ -118,8 +118,8 @@ body.focus #bottom > * { pointer-events: none; }
   height: 64px; padding: 0 10px 0 14px;
   display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px;
   border-radius: 18px;
-  background: linear-gradient(180deg, rgba(20,18,16,.72), rgba(12,11,10,.62));
-  border: 1px solid rgba(239,233,223,.1);
+  background: linear-gradient(180deg, rgba(27,23,19,.9), rgba(17,14,12,.88));
+  border: 1px solid rgba(201,164,92,.28);
   box-shadow: 0 18px 50px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.06);
   backdrop-filter: blur(20px) saturate(1.25); -webkit-backdrop-filter: blur(20px) saturate(1.25);
 }
@@ -344,34 +344,51 @@ body.indexing #bottom { opacity: 0; pointer-events: none; }
 .card small { display: block; font-size: 13px; color: var(--ivory-dim); margin-top: 2px; }
 .index-empty { text-align: center; color: var(--ivory-dim); font: italic 22px var(--serif); }
 
-/* ───────── Zoom ───────── */
-#zoom {
-  position: fixed; inset: 0; z-index: 20;
-  background: radial-gradient(90% 80% at 50% 45%, rgba(247,243,235,.9), rgba(229,221,206,.86));     /* bright as the gallery walls, the hall softly out of focus behind */
-  backdrop-filter: blur(22px) saturate(1.1); -webkit-backdrop-filter: blur(22px) saturate(1.1);
-  opacity: 0; pointer-events: none; transition: opacity .7s ease;
+/* ───────── Inspect: the painting alone on a bright wall ───────── */
+#zoom { position: fixed; inset: 0; z-index: 20; pointer-events: none; visibility: hidden; transition: visibility 0s .8s; color: #17130f; }
+#zoom::before {
+  content: ''; position: absolute; inset: 0; opacity: 0; transition: opacity .8s ease;
+  background: radial-gradient(75% 70% at 50% 42%, #fbf8f1 0%, #f1ebdf 55%, #ddd3c1 100%);
 }
-body.zooming #zoom { opacity: 1; pointer-events: auto; }
-#zoom-stage { position: absolute; inset: 0; overflow: hidden; cursor: grab; touch-action: none; }
-#zoom-stage.drag { cursor: grabbing; }
-#zoom-img { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; max-width: none; box-shadow: 0 26px 60px rgba(60,42,18,.38), 0 2px 8px rgba(60,42,18,.25); }
+body.zooming #zoom { pointer-events: auto; visibility: visible; transition: visibility 0s; }
+body.zooming #zoom::before { opacity: 1; }
+#zoom-stage { position: absolute; inset: 0; overflow: hidden; cursor: default; touch-action: none; }
+body.zoomed #zoom-stage { cursor: grab; }
+body.zoomed #zoom-stage.drag { cursor: grabbing; }
+#zoom-img {
+  position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; max-width: none; cursor: zoom-in; opacity: 0; transition: opacity .3s ease .5s;
+  box-shadow: 0 0 0 1px rgba(70,50,20,.28), 0 14px 40px rgba(66,46,18,.30), 0 60px 120px rgba(66,46,18,.26);
+}
+body.zoomed #zoom-img { cursor: inherit; }
+body.zooming #zoom-img { opacity: 1; transition: opacity .15s ease; }
+#zoom-img.ease { transition: transform .85s cubic-bezier(.22,.8,.24,1), opacity .3s ease .5s; }
+body.zooming #zoom-img.ease { transition: transform .7s cubic-bezier(.22,.8,.24,1), opacity .15s ease; }
 .zoom-ui {
-  position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;
-  padding: 18px clamp(16px, 3vw, 36px); background: linear-gradient(rgba(240,234,223,0), rgba(240,234,223,.94) 45%);
+  position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: center; gap: 16px 24px;
+  padding: 22px clamp(18px, 3vw, 40px) 20px; background: linear-gradient(rgba(241,235,223,0), rgba(241,235,223,.96) 42%);
+  opacity: 0; transform: translateY(10px); transition: opacity .5s ease, transform .7s var(--ease);
 }
-.zoom-title { margin: 0; color: #6d6151; font-size: 14px; }
-.zoom-title em { font: italic 500 22px/1 var(--serif); color: #17130f; margin-right: 8px; }
-.zoom-tools { display: flex; align-items: center; gap: 10px; }
-.zoom-tools .ghost { margin-left: 8px; }
-#z-level { width: 56px; text-align: center; font-size: 13px; color: var(--ivory-dim); font-variant-numeric: tabular-nums; }
-.zoom-mini { position: absolute; top: 20px; right: 20px; width: 140px; border: 1px solid rgba(120,90,40,.45); background: #efe9dd; box-shadow: 0 8px 24px rgba(60,42,18,.2); }
-.zoom-mini img { display: block; width: 100%; opacity: .8; }
-#zoom-mini-box { position: absolute; border: 1.5px solid #a57a2c; box-shadow: 0 0 0 999px rgba(247,243,235,.45); }
-.zoom-loading { position: absolute; top: 24px; left: 50%; transform: translateX(-50%); margin: 0; font: italic 18px var(--serif); color: #6d6151; transition: opacity .4s; }
-#zoom .round, #zoom .ghost { background: rgba(255,253,248,.85); color: #17130f; border: 1px solid rgba(120,90,40,.35); }
-#zoom .round:hover, #zoom .ghost:hover { background: #fff; border-color: #a57a2c; }
-#zoom kbd { color: #6d6151; border-color: rgba(120,90,40,.35); }
-#z-level { color: #6d6151; }
+body.zooming .zoom-ui { opacity: 1; transform: none; transition-delay: .3s; }
+.zoom-title { margin: 0; min-width: 0; display: grid; gap: 5px; }
+.zoom-title em { font: italic 500 25px/1.05 var(--serif); letter-spacing: -.005em; color: #17130f; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-bottom: 2px; }
+.zoom-title span { font-size: 13px; color: #6d6151; }
+.zoom-tools { display: flex; align-items: center; gap: 12px; flex: none; }
+.zoom-pill { display: flex; align-items: center; height: 46px; border-radius: 23px; background: #fffdf8; border: 1px solid rgba(140,104,44,.38); box-shadow: 0 4px 16px rgba(66,46,18,.10); }
+.zoom-pill button { width: 46px; height: 44px; display: grid; place-items: center; border: 0; background: none; color: #17130f; border-radius: 22px; transition: color .25s, opacity .25s; }
+.zoom-pill button:hover:not(:disabled) { color: #9a6f1f; }
+.zoom-pill button:disabled { opacity: .28; cursor: default; }
+#z-level { min-width: 50px; text-align: center; font-size: 13px; color: #6d6151; font-variant-numeric: tabular-nums; }
+.zoom-close { height: 46px; padding: 0 22px; border-radius: 23px; border: 1px solid #17130f; background: #17130f; color: #f6f0e4; font-size: 13.5px; font-weight: 500; white-space: nowrap; transition: background .3s, border-color .3s; }
+.zoom-close:hover { background: #8c6624; border-color: #8c6624; }
+.zoom-hint { position: absolute; left: 50%; bottom: 36px; transform: translateX(-50%); margin: 0; font: italic 400 16px/1 var(--serif); color: #7d705d; white-space: nowrap; opacity: 0; transition: opacity .5s; pointer-events: none; }
+body.zooming:not(.zoomed) .zoom-hint { opacity: 1; transition-delay: 1s; }
+@media (max-width: 1100px) { .zoom-hint { display: none; } }
+/* the map appears only once there is somewhere to be lost */
+.zoom-mini { position: absolute; top: 22px; right: 22px; width: 132px; overflow: hidden; border-radius: 3px; border: 1px solid rgba(140,104,44,.5); background: #efe9dd; box-shadow: 0 8px 24px rgba(66,46,18,.22); opacity: 0; transition: opacity .4s; pointer-events: none; }
+body.zoomed .zoom-mini { opacity: 1; }
+.zoom-mini img { display: block; width: 100%; }
+#zoom-mini-box { position: absolute; border: 1.5px solid #fff; box-shadow: 0 0 0 999px rgba(30,22,10,.42); }
+.zoom-loading { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); margin: 0; font: italic 16px var(--serif); color: #7d705d; transition: opacity .4s; pointer-events: none; }
 .zoom-loading.done { opacity: 0; }
 
 .nojs { position: fixed; inset: 0; display: grid; place-items: center; font: italic 28px var(--serif); }
@@ -502,8 +519,11 @@ body.zooming #zoom { opacity: 1; pointer-events: auto; }
   .wing-block h3 { font-size: 26px; flex-wrap: wrap; }
 
   .zoom-ui { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
-  .zoom-title { width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .zoom-title em { font-size: 19px; }
+  .zoom-ui { flex-direction: column; align-items: stretch; gap: 12px; padding-top: 16px; }
+  .zoom-title em { font-size: 21px; }
+  .zoom-title { text-align: center; }
+  .zoom-tools { justify-content: space-between; }
+  .zoom-close { flex: 1; }
   .zoom-mini { width: 86px; top: max(14px, env(safe-area-inset-top)); right: 14px; }
 
   .ld-foot { grid-template-columns: 1fr auto; bottom: max(18px, env(safe-area-inset-bottom)); }

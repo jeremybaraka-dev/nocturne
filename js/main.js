@@ -3,10 +3,12 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { WORKS, WINGS, img, source } from './works.js?v=50';
-import { layoutBays, BAY_GLSL, buildWindows } from './windows.js?v=57';
+import { WORKS, WINGS, img, source } from './works.js?v=64';
+import { layoutBays, BAY_GLSL, buildWindows } from './windows.js?v=60';
+import { buildNight } from './night.js?v=64';
+import { furnish } from './furniture.js?v=64';
 import { Sound } from './audio.js?v=50';
-import { damaskTexture, friezeTexture, cofferTexture, carving, REPEAT } from './ornament.js?v=50';
+import { damaskTexture, friezeTexture, cofferTexture, carving, REPEAT } from './ornament.js?v=60';
 
 const $ = s => document.querySelector(s);
 const body = document.body;
@@ -30,19 +32,21 @@ try {
 }
 // phones and tablets get a lighter renderer: fewer pixels, less multisampling, a smaller reflection
 const MOBILE = /[?&]mobile\b/.test(location.search) || matchMedia('(pointer: coarse)').matches || innerWidth < 760;
-const DPR = Math.min(devicePixelRatio, MOBILE ? 1.7 : 1.5);
+const DPR = Math.min(devicePixelRatio, MOBILE ? 1.8 : 1.75);
 const REFL = MOBILE ? .35 : .5;
 renderer.setPixelRatio(DPR);
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.NeutralToneMapping;
 
 const scene = new THREE.Scene();
+let resting = false;                                               // standing still, drawing the fine picture
 function lightRoom() { const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), .04).texture; pm.dispose(); }
 // If the graphics card resets (sleep, driver update, memory pressure), three.js uploads the scene again,
 // but light that was rendered on the card is gone: render it once more.
-canvas.addEventListener('webglcontextrestored', () => setTimeout(lightRoom));
+canvas.addEventListener('webglcontextrestored', () => setTimeout(() => { lightRoom(); night.paint(); restart(); }));
 scene.background = new THREE.Color(0x050507);
 const camera = new THREE.PerspectiveCamera(56, innerWidth / innerHeight, .05, 160);
+camera.layers.enable(1);                                            // layer 1: things left out of the floor's reflection
 lightRoom();
 
 /* ───────────────────────── Layout ───────────────────────── */
@@ -252,6 +256,8 @@ function wallMaterial(inner) {
 }
 
 const windows = buildWindows({ scene, P, RI, shared, layout: bays, tall: !MOBILE });
+const night = buildNight({ scene, renderer, P, RI, shared, bays, tall: !MOBILE });
+const interior = furnish({ scene, P, RI, bays: bays.bays, piers: bays.piers, tall: !MOBILE, aniso: 6, chunks: night.chunks });
 
 // the cornice: a moulding that really projects, turned round both walls, with dentils and two gilded beads
 {
@@ -383,7 +389,7 @@ let floor;
           float cm = max(e.x, e.y), fw = fwidth(cm) + 1e-4;
           float cab = 1. - smoothstep(.042 - fw, .042 + fw, cm);       // a cream diamond where four tiles meet
           float vein = pow(1. - abs(sin(dot(q, vec2(2.1, 1.3)) + fbm3(q * 1.7 + h * 7.) * 4.)), 28.) * detail;
-          base = vec3(.017, .016, .016) * (.75 + .55 * cloud + h * .18) + vec3(.06, .058, .055) * vein;
+          base = vec3(.0062, .0058, .0058) * (.75 + .55 * cloud + h * .18) + vec3(.042, .040, .038) * vein;
           base = mix(base, vec3(.3, .235, .13), joint * .7 * detail);
           base = mix(base, vec3(.11, .102, .09) * (.9 + .2 * cloud), cab * (.3 + .7 * detail));
         }
@@ -394,7 +400,7 @@ let floor;
         float strip = max(aaLine(dw - band, .005), aaLine(di - band, .005));
         vec3 V = normalize(cameraPosition - vW);
         float fr = .05 + .95 * pow(1. - clamp(V.y, 0., 1.), 5.);
-        vec3 col = base * (1. + uAmb * 1.4 + spill * 2.4) + refl * mix(.1, .34, fr) + moonlit * vec3(.055, .078, .13) * (1. - .5 * uAmb);
+        vec3 col = base * (1. + uAmb * 1.4 + spill * 2.4) + refl * mix(.075, .34, fr) + moonlit * vec3(.055, .078, .13) * (1. - .5 * uAmb);
         col = mix(col, vec3(.62, .46, .24) * (.12 + uAmb * .55 + spill * .5) + refl * .25, strip);
         col *= mix(.5, 1., smoothstep(0., .3, dw)) * mix(.5, 1., smoothstep(0., .3, di));
         gl_FragColor = vec4(safe(col), 1.);
@@ -409,6 +415,9 @@ let floor;
   floor.rotateX(-Math.PI / 2);
   for (const k of Object.keys(shared)) floor.material.uniforms[k] = shared[k];
   floor.material.uniforms.uBay = uBay;
+  // it is blurred by the marble anyway, so in motion it is refreshed every other frame
+  const mirror = floor.onBeforeRender; let turn = 0;
+  floor.onBeforeRender = (...a) => { if (!resting && turn++ % 2) return; mirror(...a); };
   scene.add(floor);
 }
 
@@ -505,7 +514,7 @@ let dust;
 }
 
 // brass stanchions and red velvet rope before the paintings
-const hideable = [...windows.far];                                 // things that can be round the bend
+const hideable = [...windows.far, ...night.far];                                 // things that can be round the bend
 {
   const brass = new THREE.MeshStandardMaterial({ color: 0xc9a259, metalness: 1, roughness: .24 });
   const velvet = new THREE.MeshStandardMaterial({ color: 0x7a0f1c, roughness: .82, metalness: 0, envMapIntensity: .5 });
@@ -594,7 +603,7 @@ function drawInscription(pt) {
 const FINISH = {
   gold:     () => new THREE.MeshStandardMaterial({ color: 0xcfa355, metalness: 1, roughness: .34, vertexColors: true, envMapIntensity: 0 }),
   paleGold: () => new THREE.MeshStandardMaterial({ color: 0xe0c98f, metalness: .95, roughness: .42, vertexColors: true, envMapIntensity: 0 }),
-  ebony:    () => new THREE.MeshStandardMaterial({ color: 0x14100d, metalness: .15, roughness: .32, vertexColors: true, envMapIntensity: 0 }),
+  ebony:    () => new THREE.MeshStandardMaterial({ color: 0x3a2014, metalness: .1, roughness: .42, vertexColors: true, envMapIntensity: 0 }),
   black:    () => new THREE.MeshStandardMaterial({ color: 0x111111, metalness: .2, roughness: .35, vertexColors: true, envMapIntensity: 0 }),
   linen:    () => new THREE.MeshStandardMaterial({ color: 0xe9e2d0, metalness: 0, roughness: .95, vertexColors: true, envMapIntensity: 0 }),
 };
@@ -643,10 +652,18 @@ const shadowTex = (() => {
 })();
 const cropOf = ({ crop: [x0, y0, x1, y1] = [0, 0, 1, 1] }) => new THREE.Vector4(x0, 1 - y1, x1 - x0, y1 - y0);
 const paintFS = /* glsl */`
-  uniform sampler2D map; uniform float uLamp, uHover, uReady, uAmb, uArch; uniform vec4 uCrop; varying vec2 vUv;
+  uniform sampler2D map; uniform float uLamp, uHover, uReady, uAmb, uArch; uniform vec4 uCrop; uniform vec2 uSize; varying vec2 vUv;
   void main() {
     vec3 c = mix(vec3(.05), texture2D(map, uCrop.xy + vUv * uCrop.zw, -.5).rgb, uReady);
-    c = pow(c, vec3(.86)) * .97;                                     // open the shadows, which the final grade would otherwise swallow
+    c = pow(c, vec3(.88));                                     // open the shadows, which the final grade would otherwise swallow
+    // up close the paint has a surface: the weave of the canvas and the ridges of the brush catch the lamp above
+    vec2 px = fwidth(vUv); float near = smoothstep(.0022, .0007, max(px.x, px.y));
+    if (near > 0. && uReady > .5) {
+      vec2 o = vec2(0., .0011), u0 = uCrop.xy + vUv * uCrop.zw; const vec3 LUM = vec3(.3, .59, .11);
+      float ridge = dot(texture2D(map, u0 - o).rgb - texture2D(map, u0 + o).rgb, LUM);
+      vec2 w = vUv * uSize * 620.; float weave = sin(w.x) * sin(w.y) + .5 * sin(w.x * .5) * sin(w.y * .5);
+      c *= 1. + near * (clamp(ridge * .55, -.12, .14) + weave * .012);
+    }
     // round-topped paintings: the scan's blank corners become dark gilded spandrels
     vec2 q = vec2((vUv.x - .5) / .5, max(0., vUv.y - 1. + uArch) / max(uArch, .01));
     c = mix(c, vec3(.17, .115, .045) * (.8 + .3 * vUv.y), step(.01, uArch) * smoothstep(.968, .982, length(q)));
@@ -671,7 +688,7 @@ let hiBusy = 0;
 const finest = [];                                                 // the last few paintings seen up close, at full sharpness
 function showTex(w, tex) {
   tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
-  w.mat.uniforms.map.value = tex; w.mat.uniforms.uReady.value = 1;
+  w.mat.uniforms.map.value = tex; w.mat.uniforms.uReady.value = 1; restart();
 }
 function pumpHi() {
   const ranked = works.filter(w => w.loTex).sort((a, b) => Math.abs(wrap(a.theta - yaw)) - Math.abs(wrap(b.theta - yaw)));
@@ -724,7 +741,7 @@ for (const w of works) {
   }
 
   const mat = new THREE.ShaderMaterial({
-    uniforms: { map: { value: null }, uLamp: { value: 0 }, uHover: { value: 0 }, uReady: { value: 0 }, uAmb: shared.uAmb, uArch: { value: work.arch || 0 }, uCrop: { value: cropOf(work) } },
+    uniforms: { map: { value: null }, uLamp: { value: 0 }, uHover: { value: 0 }, uReady: { value: 0 }, uAmb: shared.uAmb, uArch: { value: work.arch || 0 }, uCrop: { value: cropOf(work) }, uSize: { value: new THREE.Vector2(dw, dh) } },
     vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }`,
     fragmentShader: paintFS,
   });
@@ -826,16 +843,24 @@ drawWallText();
 const key = new THREE.SpotLight(0xffe6c4, 0, 14, .45, .65, 1.2);
 scene.add(key, key.target);
 const hemi = new THREE.HemisphereLight(0xf2f2f5, 0x26221e, 0);
-scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff4e2, 0);
+scene.add(hemi, sun, sun.target);
 
 /* ───────────────────────── Post ───────────────────────── */
 // The hall is drawn once into a multisampled buffer (a compact float format, half the memory of the usual one).
 // A quarter-size copy is blurred for a faint glow, and one last pass does everything else: glow, tone, grade, fade.
-const SMOOTH = 2;
-const sceneRT = new THREE.WebGLRenderTarget(4, 4, { format: THREE.RGBFormat, type: THREE.HalfFloatType, internalFormat: 'R11F_G11F_B10F', samples: SMOOTH });
-const glowA = new THREE.WebGLRenderTarget(4, 4, { format: THREE.RGBFormat, type: THREE.HalfFloatType, internalFormat: 'R11F_G11F_B10F', depthBuffer: false }), glowB = glowA.clone();
+// Two ways to draw. While you move: fewer pixels, so it stays fluid. The moment you stand still: full resolution,
+// and every new frame is nudged by a fraction of a pixel and averaged in, which smooths edges, carving and
+// distant patterns far better than any single frame could.
+const HDR = { format: THREE.RGBFormat, type: THREE.HalfFloatType, internalFormat: 'R11F_G11F_B10F' };
+const sceneRT = new THREE.WebGLRenderTarget(4, 4, { ...HDR, samples: 2 }), restRT = new THREE.WebGLRenderTarget(4, 4, { ...HDR, samples: 2 });
+const accum = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
+const glowA = new THREE.WebGLRenderTarget(4, 4, { ...HDR, depthBuffer: false }), glowB = glowA.clone();
 const QUAD_VS = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
 const pass = (uniforms, fragmentShader) => new FullScreenQuad(new THREE.ShaderMaterial({ uniforms, vertexShader: QUAD_VS, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false }));
+const blend = pass({ tMap: { value: restRT.texture }, uA: { value: 1 } }, `uniform sampler2D tMap; uniform float uA; varying vec2 vUv;
+  void main(){ vec3 c = texture2D(tMap, vUv).rgb; if (any(isnan(c)) || any(isinf(c))) c = vec3(0.); gl_FragColor = vec4(min(c, 12.), uA); }`);
+blend.material.transparent = true; blend.material.blending = THREE.NormalBlending;
 const bright = pass({ tMap: { value: sceneRT.texture }, uPx: { value: new THREE.Vector2() } }, `uniform sampler2D tMap; uniform vec2 uPx; varying vec2 vUv;
   vec3 g(vec2 o){ vec3 c = texture2D(tMap, vUv + o * uPx).rgb; if (any(isnan(c)) || any(isinf(c))) c = vec3(0.); c = min(c, 6.); return c * smoothstep(.9, 1.15, max(c.r, max(c.g, c.b))); }
   void main(){ gl_FragColor = vec4((g(vec2(-1., -1.)) + g(vec2(1., -1.)) + g(vec2(-1., 1.)) + g(vec2(1., 1.))) * .25, 1.); }`);
@@ -847,8 +872,8 @@ const blur = pass({ tMap: { value: null }, uDir: { value: new THREE.Vector2() } 
     gl_FragColor = vec4(c, 1.); }`);
 const finish = pass({ tMap: { value: sceneRT.texture }, tGlow: { value: glowA.texture }, uGlow: { value: .16 }, uAspect: { value: 1 }, tPrev: { value: null }, uMix: { value: 0 } }, `
   uniform sampler2D tMap, tGlow, tPrev; uniform float uGlow, uAspect, uMix; varying vec2 vUv;
-  vec3 neutral(vec3 c) {                                          // Khronos PBR Neutral: keeps the colours of the paintings true
-    float x = min(c.r, min(c.g, c.b)); c -= x < .08 ? x - 6.25 * x * x : .04;
+  vec3 neutral(vec3 c) {                                          // after Khronos PBR Neutral: keeps the colours of the paintings true
+    float x = min(c.r, min(c.g, c.b)); c -= (x < .08 ? x - 6.25 * x * x : .04) * .45;   // the full toe would sink the shadows of dark paintings
     float p = max(c.r, max(c.g, c.b)); if (p < .76) return c;
     float n = 1. - .0576 / (p + .24 - .76); c *= n / p; return mix(vec3(n), c, 1. / (.15 * (p - n) + 1.)); }
   void main(){
@@ -856,21 +881,37 @@ const finish = pass({ tMap: { value: sceneRT.texture }, tGlow: { value: glowA.te
     c = neutral(clamp(c, 0., 12.) + texture2D(tGlow, vUv).rgb * uGlow);
     c = mix(c * 12.92, 1.055 * pow(max(c, vec3(.0031308)), vec3(1. / 2.4)) - .055, step(.0031308, c));
     vec2 d = (vUv - .5) * vec2(uAspect, 1.) / max(uAspect, 1.);
-    c *= mix(.76, 1., smoothstep(1.1, .3, length(d * 1.25)));
-    c = mix(c, c * c * (3. - 2. * c), .28) * vec3(1.015, 1., .975);
+    c *= mix(.84, 1., smoothstep(1.1, .3, length(d * 1.25)));
+    c = mix(c, c * c * (3. - 2. * c), .14) * vec3(1.012, 1., .982);
     c = clamp(c, 0., 1.); if (uMix > 0.) c = mix(c, texture2D(tPrev, vUv).rgb, uMix);
     gl_FragColor = vec4(c, 1.); }`);
 const prevRT = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });
 finish.uniforms = finish.material.uniforms;
+let moveScale = MOBILE ? .72 : .8;                                   // share of full resolution used in motion; adapts to the device
+let shots = 0;                                                     // frames averaged so far in the resting picture
+const restart = () => { shots = 0; };
 function sizeScene() {
   const p = renderer.getPixelRatio(), w = Math.floor(innerWidth * p), h = Math.floor(innerHeight * p);
-  sceneRT.setSize(w, h); glowA.setSize(w >> 2, h >> 2); glowB.setSize(w >> 2, h >> 2);
-  bright.material.uniforms.uPx.value.set(1 / w, 1 / h);
-  finish.uniforms.uAspect.value = innerWidth / innerHeight;
+  sceneRT.setSize(Math.round(w * moveScale), Math.round(h * moveScale)); restRT.setSize(w, h); accum.setSize(w, h);
+  glowA.setSize(w >> 2, h >> 2); glowB.setSize(w >> 2, h >> 2);
+  bright.material.uniforms.uPx.value.set(1.5 / w, 1.5 / h);
+  finish.uniforms.uAspect.value = innerWidth / innerHeight; restart();
 }
 sizeScene();
-function render() {
-  renderer.setRenderTarget(sceneRT); renderer.clear(); renderer.render(scene, camera);
+const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
+function draw(rt) { renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, camera); }
+function render(rest = false) {
+  let src = sceneRT;
+  if (rest) {
+    const p = renderer.getPixelRatio(), v = camera.view;
+    camera.setViewOffset(v.fullWidth, v.fullHeight, offX + (halton(shots % 32 + 1, 2) - .5) / p, offY + (halton(shots % 32 + 1, 3) - .5) / p, innerWidth, innerHeight);
+    draw(restRT);
+    blend.material.uniforms.uA.value = Math.max(1 / (shots + 1), .09);
+    renderer.autoClear = false; renderer.setRenderTarget(accum); blend.render(renderer); renderer.autoClear = true;
+    camera.setViewOffset(v.fullWidth, v.fullHeight, offX, offY, innerWidth, innerHeight);
+    shots++; src = accum;
+  } else { shots = 0; draw(sceneRT); }
+  bright.material.uniforms.tMap.value = finish.uniforms.tMap.value = src.texture;
   if (finish.uniforms.uGlow.value) {
     renderer.setRenderTarget(glowA); bright.render(renderer);
     const u = blur.material.uniforms;
@@ -885,7 +926,7 @@ function render() {
 let melt = 0;
 function dissolve() {
   const u = finish.uniforms;
-  prevRT.setSize(sceneRT.width, sceneRT.height);
+  prevRT.setSize(accum.width, accum.height);
   u.uMix.value = 0; u.tPrev.value = null;
   renderer.setRenderTarget(prevRT); finish.render(renderer); renderer.setRenderTarget(null);
   u.tPrev.value = prevRT.texture; melt = 1; u.uMix.value = 1;
@@ -914,7 +955,7 @@ const portrait = () => innerWidth < innerHeight;
 // the phone camera, in metres: distance from the wall, steps back, aim ahead, eye and aim heights, lens
 const MPOSE = { d: 5.5, b: 7.4, a: 1.0, eye: 1.6, ly: 1.9, fov: 62, wb: 2.2, wd: .35, wa: .4 };
 let frameW = 1.5;                                   // width of the painting in view, eased, so wide works get more room
-if (/[?&]tune\b/.test(location.search)) { window.MPOSE = MPOSE; setTimeout(() => { window.Q = Q; window.G = { settle: () => { settle = true; }, closeUp, clearArea, travel, renderer, render, works, items, R, RI, step, focus, get yaw() { return yaw; }, camera, sceneRT, scene, floor, finish, glowA, dust, setPixels, beams, QSTEPS }; }); }
+if (/[?&]tune\b/.test(location.search)) { window.MPOSE = MPOSE; setTimeout(() => { window.Q = Q; window.G = { settle: () => { settle = true; }, closeUp, clearArea, travel, renderer, render, works, items, R, RI, step, focus, get yaw() { return yaw; }, camera, sceneRT, scene, floor, finish, glowA, dust, setPixels, beams, restRT, night, get shots() { return shots; }, get moveScale() { return moveScale; }, get resting() { return resting; } }; }); }
 // the resting lens; in close-up it may widen so a large painting fits a narrow screen
 const baseFov = () => portrait() ? MPOSE.fov : innerWidth < 900 ? 66 : 60;
 let fovTarget = baseFov();
@@ -1277,42 +1318,66 @@ $('#brand').addEventListener('click', closeMenu);
 /* ───────────────────────── Zoom viewer ───────────────────────── */
 const Z = { s: 1, x: 0, y: 0, fit: 1, w: 1, h: 1, open: false };
 const zImg = $('#zoom-img'), zStage = $('#zoom-stage');
+// where the painting is on screen right now, so the close view can grow out of it and shrink back into it
+function onScreen(w) {
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    fv.copy(P(w.theta + i * w.dw / 2 / R, R - w.F.d, w.y + j * w.dh / 2)).project(camera);
+    const x = (fv.x * .5 + .5) * innerWidth, y = (.5 - fv.y * .5) * innerHeight; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  const sc = Math.min((x1 - x0) / Z.w, (y1 - y0) / Z.h);
+  return `translate(${(x0 + x1) / 2 - Z.w * sc / 2}px, ${(y0 + y1) / 2 - Z.h * sc / 2}px) scale(${sc})`;
+}
+const zFoot = () => innerWidth <= 820 ? 128 : 92;                    // room kept for the caption
+let zFrom = null, zPause = 0;
+function zFit() { Z.fit = Math.min(innerWidth * (innerWidth <= 820 ? .92 : .86) / Z.w, (innerHeight - zFoot() - 44) / Z.h); }
 function openZoom(w) {
-  const { work } = w;
+  const { work } = w; zFrom = w;
   Z.open = true;
   body.classList.add('zooming');
   $('#zoom').setAttribute('aria-hidden', 'false');
   $('#zoom-title').textContent = work.title; $('#zoom-artist').textContent = `${work.artist}, ${work.year}`;
-  Z.w = Math.min(1920, work.px[0]); Z.h = Z.w * work.px[1] / work.px[0];
+  Z.w = Math.min(1920, work.px[0]); Z.h = Z.w * work.px[1] / work.px[0]; Z.fine = false; Z.work = work;
   zImg.style.width = Z.w + 'px'; zImg.style.height = Z.h + 'px';
   zImg.alt = `${work.title} by ${work.artist}`;
-  zImg.src = img(work, (work.star || w.dw > 2.3) ? 1280 : 960);
+  zImg.src = img(work, MOBILE ? 960 : 1280);
   $('#zoom-mini-img').src = img(work, 500);
   $('#zoom-loading').classList.remove('done');
-  Z.fit = Math.min(innerWidth * .9 / Z.w, (innerHeight - 110) * .9 / Z.h);
-  Z.s = Z.fit; Z.x = (innerWidth - Z.w * Z.s) / 2; Z.y = (innerHeight - 70 - Z.h * Z.s) / 2;
-  zApply();
+  zFit(); Z.s = Z.fit; Z.x = Z.y = 0; zClamp();
+  zImg.classList.remove('ease'); zImg.style.transform = onScreen(w); void zImg.offsetWidth;
+  zImg.classList.add('ease'); zApply();
   const hi = new Image();
-  hi.onload = () => { if (Z.open) { zImg.src = hi.src; $('#zoom-loading').classList.add('done'); } };
+  hi.onload = () => { if (Z.open && Z.work === work && !Z.fine) zImg.src = hi.src; $('#zoom-loading').classList.add('done'); };
   hi.onerror = () => $('#zoom-loading').classList.add('done');
   hi.src = img(work, 1920);
-  setTimeout(() => { if (Z.open) paused = true; }, 650);
+  clearTimeout(zPause); zPause = setTimeout(() => { if (Z.open) paused = true; }, 900);
+}
+// the sharpest plate is fetched only when someone really goes close
+function zFine() {
+  if (Z.fine || MOBILE || Z.s < Z.fit * 2 || Z.work.px[0] < 2600) return;
+  Z.fine = true; const work = Z.work, im = new Image(); $('#zoom-loading').classList.remove('done');
+  im.onload = () => { if (Z.open && Z.work === work) zImg.src = im.src; $('#zoom-loading').classList.add('done'); };
+  im.onerror = () => $('#zoom-loading').classList.add('done');
+  im.src = img(work, 3840);
 }
 function closeZoom() {
   if (!Z.open) return;
-  Z.open = false; paused = false;
-  body.classList.remove('zooming');
+  Z.open = false; paused = false; clearTimeout(zPause); restart();
+  zImg.classList.add('ease'); if (zFrom) zImg.style.transform = onScreen(zFrom);
+  body.classList.remove('zooming', 'zoomed');
   $('#zoom').setAttribute('aria-hidden', 'true');
 }
 function zClamp() {
   const W = innerWidth, Hh = innerHeight, sw = Z.w * Z.s, sh = Z.h * Z.s;
   Z.x = sw < W ? (W - sw) / 2 : clamp(Z.x, W - sw, 0);
-  Z.y = sh < Hh ? (Hh - 70 - sh) / 2 : clamp(Z.y, Hh - sh - 70, 0);
+  const foot = zFoot(), room = Hh - foot;                              // at rest it sits centred above the caption; zoomed in it may fill the screen
+  Z.y = sh < room ? (room - sh) / 2 + 8 : clamp(Z.y, room - sh - 20, 20);
 }
 function zApply() {
   zClamp();
   zImg.style.transform = `translate(${Z.x}px, ${Z.y}px) scale(${Z.s})`;
   $('#z-level').textContent = Math.round(Z.s / Z.fit * 100) + '%';
+  body.classList.toggle('zoomed', Z.s > Z.fit * 1.04); $('#z-out').disabled = Z.s <= Z.fit * 1.001;
   const bx = $('#zoom-mini-box'), sw = Z.w * Z.s, sh = Z.h * Z.s;
   const l = clamp(-Z.x / sw, 0, 1), tp = clamp(-Z.y / sh, 0, 1);
   const wd = clamp(innerWidth / sw, 0, 1 - l), ht = clamp(innerHeight / sh, 0, 1 - tp);
@@ -1322,18 +1387,18 @@ function zoomAt(cx, cy, f) {
   const ns = clamp(Z.s * f, Z.fit, Math.max(Z.fit * 12, 2.5));
   const k = ns / Z.s;
   Z.x = cx - (cx - Z.x) * k; Z.y = cy - (cy - Z.y) * k; Z.s = ns;
-  zApply();
+  zApply(); zFine();
 }
 {
   const ptrs = new Map(); let pinch = 0, lastTap = 0;
-  zStage.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * .0016)); }, { passive: false });
+  zStage.addEventListener('wheel', e => { e.preventDefault(); zImg.classList.add('ease'); zoomAt(e.clientX, e.clientY, Math.exp(-clamp(e.deltaY, -160, 160) * .0018)); }, { passive: false });
   zStage.addEventListener('pointerdown', e => {
     try { zStage.setPointerCapture(e.pointerId); } catch (err) { /* the pointer already ended */ }
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    zStage.classList.add('drag');
+    zStage.classList.add('drag'); zImg.classList.remove('ease');
     if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); }
     const now = performance.now();
-    if (now - lastTap < 300 && ptrs.size === 1) zoomAt(e.clientX, e.clientY, Z.s < Z.fit * 2.2 ? 3 : Z.fit / Z.s);
+    if (now - lastTap < 300 && ptrs.size === 1) zImg.classList.add('ease'), zoomAt(e.clientX, e.clientY, Z.s < Z.fit * 2.2 ? 3 : Z.fit / Z.s);
     lastTap = now;
   });
   zStage.addEventListener('pointermove', e => {
@@ -1348,9 +1413,10 @@ function zoomAt(cx, cy, f) {
   });
   const up = e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = 0; if (!ptrs.size) zStage.classList.remove('drag'); };
   zStage.addEventListener('pointerup', up); zStage.addEventListener('pointercancel', up);
-  $('#z-in').addEventListener('click', () => zoomAt(innerWidth / 2, innerHeight / 2, 1.6));
-  $('#z-out').addEventListener('click', () => zoomAt(innerWidth / 2, innerHeight / 2, 1 / 1.6));
+  $('#z-in').addEventListener('click', () => zImg.classList.add('ease') || zoomAt(innerWidth / 2, innerHeight / 2, 1.6));
+  $('#z-out').addEventListener('click', () => zImg.classList.add('ease') || zoomAt(innerWidth / 2, innerHeight / 2, 1 / 1.6));
   $('#z-close').addEventListener('click', closeZoom);
+  zStage.addEventListener('click', e => { if (e.target === zStage && Z.s <= Z.fit * 1.04) closeZoom(); });
 }
 
 /* ───────────────────────── Buttons ───────────────────────── */
@@ -1504,7 +1570,7 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
   sizeScene();
   floor.getRenderTarget().setSize(Math.round(innerWidth * DPR * REFL), Math.round(innerHeight * DPR * REFL));
-  if (Z.open) { Z.fit = Math.min(innerWidth * .9 / Z.w, (innerHeight - 110) * .9 / Z.h); Z.s = Math.max(Z.s, Z.fit); zApply(); }
+  if (Z.open) { const was = Z.s <= Z.fit * 1.04; zFit(); Z.s = was ? Z.fit : Math.max(Z.s, Z.fit); zApply(); }
 });
 
 addEventListener('hashchange', () => {
@@ -1651,37 +1717,23 @@ function updateIntro(dt) {
 }
 
 /* ───────────────────────── Loop ───────────────────────── */
-let last = performance.now(), whereTimer = 0, hiTick = 0, idleFrame = false;
+let last = performance.now(), whereTimer = 0, hiTick = 0, lastMove = 0, lastDraw = 0, lastFov = 0, lastAmb = 0, lastHover = null;
 const lastCam = new THREE.Vector3(), lastLook = new THREE.Vector3();
 
-// Quality adapts to the device. Frame times are watched in two-second windows; if a device cannot hold
-// a smooth rate it steps down, one notch at a time: slightly fewer pixels, then no floor reflection, then no
-// glow or dust. Edges always stay smoothed. It never steps back up, so it never flickers.
-const Q = { level: 0, t0: 0, last: 0, gaps: [], bad: 0 };
-const blackTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); blackTex.needsUpdate = true;
+// The moving picture adapts to the device: if it cannot keep up, it uses fewer pixels; with time to spare, more.
+// Nothing is ever switched off, and the resting picture is always drawn in full.
+const Q = { t0: 0, last: 0, gaps: [], good: 0, hold: false };
 function setPixels(p) { renderer.setPixelRatio(p); renderer.setSize(innerWidth, innerHeight); sizeScene(); }
-// [what it does, the frame rate below which it is taken]
-const QSTEPS = [
-  [() => setPixels(Math.max(1, renderer.getPixelRatio() * .85)), 46],
-  [() => setPixels(Math.max(1, renderer.getPixelRatio() * .85)), 46],
-  [() => { floor.onBeforeRender = () => {}; floor.material.uniforms.tDiffuse.value = blackTex; }, 42],
-  [() => { finish.uniforms.uGlow.value = 0; dust.visible = false; }, 38],
-  [() => setPixels(Math.max(.85, renderer.getPixelRatio() * .85)), 28],
-];
-function governQuality(now, still) {
-  if (!loadDone || document.hidden || Q.level >= QSTEPS.length) return;
-  if (mode === 'intro' || now - openedAt < 9000 || still || melt > 0 || !Q.t0 || now - Q.last > 250) { Q.t0 = still ? 0 : now; Q.last = now; Q.gaps.length = 0; return; }
+function govern(now) {
+  if (Q.hold || !loadDone || document.hidden || mode === 'intro' || now - openedAt < 5000) return;
+  if (now - Q.last > 200) { Q.t0 = now; Q.last = now; Q.gaps.length = 0; return; }
   Q.gaps.push(now - Q.last); Q.last = now;
-  if (now - Q.t0 < 2000) return;
-  const g = Q.gaps, mean = g.reduce((a, b) => a + b, 0) / g.length;
-  const jitter = Math.sqrt(g.reduce((a, b) => a + (b - mean) ** 2, 0) / g.length);
-  const fps = 1000 / mean;
-  Q.t0 = now; g.length = 0;
-  // a steady 30 is a battery-saver cap (iOS Low Power Mode), not a struggling device: leave it alone
-  const capped = fps > 26 && fps < 34 && jitter < 3;
-  const [step, below] = QSTEPS[Q.level];
-  Q.bad = !capped && fps < below ? Q.bad + 1 : 0;
-  if (Q.bad >= 2) { step(); Q.level++; Q.bad = 0; }                  // two poor windows in a row, one notch at a time
+  if (now - Q.t0 < 900) return;
+  const fps = 1000 * Q.gaps.length / (now - Q.t0); Q.t0 = now; Q.gaps.length = 0;
+  let to = moveScale;
+  if (fps < 50) { to = Math.max(.5, moveScale * (fps < 34 ? .8 : .9)); Q.good = 0; }
+  else if (fps > 57 && ++Q.good >= 3) { to = Math.min(1, moveScale * 1.07); Q.good = 0; }
+  if (Math.abs(to - moveScale) > .01) { moveScale = to; sceneRT.setSize(Math.round(accum.width * to), Math.round(accum.height * to)); }
 }
 const tmp = new THREE.Vector3(), lc = new THREE.Color();
 // a critically damped spring: starts and stops softly, never overshoots. Returns [how far to move, new speed]
@@ -1723,16 +1775,16 @@ function frame(now) {
     walked += stepM;
     frameW = damp(frameW, facing(yawTarget).ow, 2.4, dt);
     const bob = Math.sin(walked * 2.2) * .025 * clamp(stepM / dt / 3, 0, 1);
-    walkPose(yaw, wantPos, wantLook, bob + Math.sin(t * .6) * .01, lookSide);
+    walkPose(yaw, wantPos, wantLook, bob, lookSide);
     wantLook.addScaledVector(tmp.set(Math.cos(yaw), 0, Math.sin(yaw)), -hd * pxS * .5); wantLook.y -= pyS * .45;
     shared.uAmb.value = damp(shared.uAmb.value, WALL_AMB, 2, dt);
     kPos = damp(kPos, 8, .9, dt);
   } else if (mode === 'focus') {
     const c = closeUp(focusW);
     fovTarget = c.fov;
-    // stand still and the view breathes; move the mouse and you lean, so frame, wall and windows shift against each other
-    const lean = pxS * .42 + Math.sin(t * .32) * .07;
-    wantPos.copy(c.pos).addScaledVector(c.T, lean); wantPos.y += -pyS * .14 + Math.sin(t * .23) * .025;
+    // move the mouse and you lean, so frame, wall and neighbours shift against each other
+    const lean = pxS * .42;
+    wantPos.copy(c.pos).addScaledVector(c.T, lean); wantPos.y += -pyS * .14;
     wantLook.copy(c.look).addScaledVector(c.T, lean * .12);
     shared.uAmb.value = damp(shared.uAmb.value, WALL_AMB * .8, 1.6, dt);
     kPos = damp(kPos, 2.8, .5, dt);
@@ -1768,12 +1820,16 @@ function frame(now) {
   }
 
   const amb = shared.uAmb.value / WALL_AMB;
-  hemi.intensity = amb * 1.1;
+  hemi.intensity = amb * .7;
   // from anywhere in the hall the inner wall hides everything further round than this
   const here = cp[0];
   for (const m of hideable) m.visible = Math.abs(wrap(m.userData.ang - here)) < 1.15;
   for (const w of works) { const v = Math.abs(wrap(w.theta - here)) < 1.1; if (w.group.visible !== v) w.group.visible = v; beams[w.lamp].visible = v; }
-  for (const m of windows.lit) m.envMapIntensity = .12 + amb * .85;
+  for (const [m, k] of interior.lit) m.envMapIntensity = (.10 + amb * .9) * k;
+  // daylight from the laylight above, always from over your shoulder, gives round things their form
+  sun.intensity = amb * 1.35;
+  sun.position.copy(camera.position).add(fv.set(0, 5.5, 0)).addScaledVector(fr.set(Math.sin(cp[0]), 0, -Math.cos(cp[0])), 2.2).addScaledVector(fr.set(Math.cos(cp[0]), 0, Math.sin(cp[0])), -3);
+  sun.target.position.copy(camera.position).addScaledVector(fr.set(Math.cos(cp[0]), 0, Math.sin(cp[0])), 4).setY(.8);
   const focusLamp = focusW ? focusW.lamp : -1;
   for (const w of works) {
     const I = lampI[w.lamp];
@@ -1804,13 +1860,18 @@ function frame(now) {
     if (whereTimer > .12) { whereTimer = 0; updateWhere(); }
     mapUpdate();
   }
-  // everything rests at half rate when nothing is moving; everything renders at full rate while you walk
-  const moved = camPos.distanceToSquared(lastCam) + camLook.distanceToSquared(lastLook);
-  lastCam.copy(camPos); lastLook.copy(camLook);
-  const still = mode !== 'intro' && melt === 0 && moved < 1e-7;
-  governQuality(now, still);
-  if (still && (idleFrame = !idleFrame)) return;
-  render();
+  // standing still: draw the fine picture, quickly at first while it sharpens, then slowly for the water and the
+  // dust. In a close-up nothing moves, so once it is perfect the graphics chip can rest completely.
+  const moved = camPos.distanceToSquared(lastCam) + camLook.distanceToSquared(lastLook) + Math.abs(camera.fov - lastFov) * .01;
+  lastCam.copy(camPos); lastLook.copy(camLook); lastFov = camera.fov;
+  if (moved > 2e-7 || melt > 0 || mode === 'intro') lastMove = now;
+  resting = now - lastMove > 140;
+  if (!resting) { render(); govern(now); return; }
+  if (Math.abs(shared.uAmb.value - lastAmb) > .0004 || hoverW !== lastHover) shots = Math.min(shots, 6);
+  lastAmb = shared.uAmb.value; lastHover = hoverW;
+  if (shots > 26 && (mode === 'focus' ? shots > 60 : now - lastDraw < 62)) return;
+  lastDraw = now;
+  render(true);
 }
 requestAnimationFrame(frame);
 renderer.compile(scene, camera);
