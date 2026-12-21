@@ -42,9 +42,10 @@ It holds up under a crowd because there is no server code at all. The page, styl
 
 A narrow screen cannot hold the whole hall, so phones get their own version:
 
-- a lower, more intimate hall, and the camera looks along it at three-quarters, so the current painting sits just left of centre and the next ones recede to the right
+- a hall and a composition of their own: you stand across from one painting at a time, whole, centred and large, on a bigger hang, with the frieze above and the marble below
+- the visit opens on the moonlit window and turns through the hall to the first painting; "Look outside" turns you back to the windows at any time
 - close-ups are straight on and fill the space above a slim sheet, whose height never changes; date, size and museum sit in their own Details tab
-- a full-width header with an index button and a menu of the four rooms; a centred caption with "Step closer", round arrows and the timeline
+- a full-width header with an index button and a menu of the four rooms; a slim caption that never changes height, so the art never shifts
 - the view gives under your finger and one swipe is one painting: swipe left or up to walk on, tap a painting to step closer, drag the card down to step back
 - a lighter renderer (fewer pixels, less multisampling, a smaller reflection) for phone graphics chips
 

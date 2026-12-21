@@ -5,7 +5,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WORKS, WINGS, img, source } from './works.js?v=71';
 import { layoutBays, BAY_GLSL, buildWindows } from './windows.js?v=71';
-import { buildNight } from './night.js?v=64';
+import { buildNight, MOONS } from './night.js?v=64';
 import { furnish } from './furniture.js?v=71';
 import { Sound } from './audio.js?v=50';
 import { damaskTexture, friezeTexture, cofferTexture, carving, REPEAT } from './ornament.js?v=60';
@@ -52,7 +52,7 @@ lightRoom();
 /* ───────────────────────── Layout ───────────────────────── */
 // A ring-shaped hallway. Paintings hang on both walls; you walk down the middle.
 // phones get a lower, more intimate hall with the art hung a little closer, so paintings fill the frame
-const H = MOBILE ? 4.9 : 6.2, EYE = 1.64, GAP = MOBILE ? 1.55 : 1.9, WING_SLOT = 4.8, CW = 7.4;
+const H = MOBILE ? 4.9 : 6.2, EYE = 1.64, GAP = MOBILE ? 2.15 : 1.9, WING_SLOT = 4.8, CW = 7.4;
 const ROPE = .95;                                                  // rope distance from each wall
 const WALL_AMB = .82;
 
@@ -80,6 +80,11 @@ function dims(w) {
   // the real size sets how large it hangs; the picture itself sets the proportions, so nothing is ever stretched
   const [h, wd] = w.size, [x0, y0, x1, y1] = w.crop || [0, 0, 1, 1];
   const S = clamp(.95 + .0032 * Math.sqrt(h * wd), 1.0, 2.5), a = w.px[0] * (x1 - x0) / (w.px[1] * (y1 - y0));
+  if (MOBILE) {                                                    // phones: a larger, more even hang, so every work has presence
+    let p = clamp(1.24 + .0026 * Math.sqrt(h * wd), 1.34, 1.95);
+    p = Math.min(p, 2.3 / Math.sqrt(a), 2.2 * Math.sqrt(a));
+    return { S: p, dw: p * Math.sqrt(a), dh: p / Math.sqrt(a) };
+  }
   return { S, dw: S * Math.sqrt(a), dh: S / Math.sqrt(a) };
 }
 
@@ -777,6 +782,7 @@ function placeholder(work) {
 
 /* wall text: labels and section titles */
 const textMats = [];
+const PLAQUE = MOBILE ? { w: .38, off: .16 } : { w: .44, off: .28 };   // the label beside each painting: its width and distance, in metres
 async function drawWallText() {
   try {
     await Promise.all(['italic 500 64px', '400 64px', '500 64px', '300 64px', 'italic 400 64px'].map(f => document.fonts.load(`${f} "Cormorant Garamond"`))
@@ -809,9 +815,9 @@ async function drawWallText() {
     x.fillText(`${w.wing.no}  ·  ${w.index + 1} / ${total}`, 42, 334);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso;
     const m = new THREE.MeshBasicMaterial({ map: t });
-    const lw = .44, lh = lw * 375 / 640;
+    const lw = PLAQUE.w, lh = lw * 375 / 640;
     const dir = w.side ? -1 : 1;                                  // always to the viewer's right
-    const a = w.theta + dir * (w.ow / 2 + .28 + lw / 2) / w.r;
+    const a = w.theta + dir * (w.ow / 2 + (MOBILE && w.ow / w.oh > 1.5 ? .42 : PLAQUE.off) + lw / 2) / w.r;
     const lr = w.side ? w.r + .015 : w.r - .015;
     scene.add(onWall(new THREE.Mesh(new THREE.PlaneGeometry(lw, lh), m), a, lr, Math.min(1.4, w.y), w.side));
     textMats.push({ m, lamp: w.lamp, label: true });
@@ -965,30 +971,116 @@ const polar = v => [Math.atan2(v.x, -v.z), Math.hypot(v.x, v.z), v.y];
 let cp, cl;
 
 const portrait = () => innerWidth < innerHeight;
-// the phone camera, in metres: distance from the wall, steps back, aim ahead, eye and aim heights, lens
-const MPOSE = { d: 5.5, b: 7.4, a: 1.0, eye: 1.6, ly: 1.9, fov: 62, wb: 2.2, wd: .35, wa: .4 };
-let frameW = 1.5;                                   // width of the painting in view, eased, so wide works get more room
-if (/[?&]tune\b/.test(location.search)) { window.MPOSE = MPOSE; setTimeout(() => { window.Q = Q; window.G = { settle: () => { settle = true; }, closeUp, clearArea, travel, renderer, render, works, items, R, RI, step, focus, get yaw() { return yaw; }, camera, sceneRT, scene, floor, finish, glowA, dust, setPixels, beams, restRT, night, get shots() { return shots; }, scales, fitTitle, get resting() { return resting; } }; }); }
+let ph = null, swing = 0;                                            // the pose in use, eased from one painting to the next
+if (/[?&]tune\b/.test(location.search)) { setTimeout(() => { window.Q = Q; window.G = { settle: () => { settle = true; }, closeUp, stage, STAGE, stages, turnTo, get tu() { return tu; }, clearArea, travel, renderer, render, works, items, R, RI, step, focus, get yaw() { return yaw; }, camera, sceneRT, scene, floor, finish, glowA, dust, setPixels, beams, restRT, night, get shots() { return shots; }, scales, fitTitle, get resting() { return resting; } }; }); }
 // the resting lens; in close-up it may widen so a large painting fits a narrow screen
-const baseFov = () => portrait() ? MPOSE.fov : innerWidth < 900 ? 66 : 60;
+const baseFov = () => portrait() ? (ph ? ph.fov : 52) : innerWidth < 900 ? 66 : 60;
 let fovTarget = baseFov();
 function setFov() { fovTarget = baseFov(); }
 camera.fov = fovTarget;
 
-// stand in the middle of the hall a few steps back, turned a little towards the wall you are looking at
-// (side: +1 = paintings on the right, -1 = on the left)
-function walkPose(y, pos, look, lift = 0, side = 1) {
-  if (portrait()) {
-    // A narrow screen cannot hold the hall, so frame it like a film: stand across from the wall of art,
-    // a few steps back, and look along it at three-quarters. The current painting sits just left of
-    // centre, the next ones recede to the right and the wall curves away like a ribbon.
-    const s = side < 0 ? -1 : 1, wall = s > 0 ? R : RI;
-    const extra = Math.max(0, frameW - 1.5);
-    const d = Math.min(CW - 1.1, MPOSE.d + extra * MPOSE.wd);
-    pos.copy(P(y + hd * (MPOSE.b + extra * MPOSE.wb) / wall, wall - s * d, MPOSE.eye + lift));
-    look.copy(P(y - hd * (MPOSE.a - extra * MPOSE.wa) / wall, wall - s * .3, MPOSE.ly));
-    return;
+/* ── The upright screen ──
+   A narrow screen cannot hold the sweep of the hall, so it has a composition of its own: you stand across the hall
+   from one painting, and it is always whole, centred and large, with the frieze above it and the rope and marble
+   below. The windows are behind you: the visit opens on them, and you can turn round to them at any time. */
+const fitCam = new THREE.PerspectiveCamera(), fv = new THREE.Vector3(), fr = new THREE.Vector3();
+// frames one painting inside a clear part of the screen: a camera d metres away, al radians off centre, centred on it
+function framer(w, a, al, eye) {
+  const fullW = innerWidth * 2 - (a.l + a.r), fullH = innerHeight * 2 - (a.t + a.b);
+  const hx = (a.r - a.l) / fullW, hy = Math.max(120, a.b - a.t) / fullH;
+  const wallP = (x, y, z) => P(w.theta + x / R, R - z, y);
+  const C = wallP(0, w.y, .1), T = new THREE.Vector3(Math.cos(w.theta), 0, Math.sin(w.theta)), N = P(w.theta, -1, 0);
+  const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => wallP(i * w.ow / 2, w.y + j * w.oh / 2, w.F.d));
+  const place = (d, fov) => {
+    fitCam.fov = fov; fitCam.aspect = fullW / fullH; fitCam.updateProjectionMatrix();
+    fitCam.position.copy(C).addScaledVector(N, d * Math.cos(al)).addScaledVector(T, -d * Math.sin(al)); fitCam.position.y = eye;
+    const look = C.clone(), th = Math.tan(fov * Math.PI / 360); let bx0, bx1, by0, by1;
+    for (let k = 0; k < 6; k++) {
+      fitCam.lookAt(look); fitCam.updateMatrixWorld();
+      bx0 = by0 = 9; bx1 = by1 = -9;
+      for (const c of corners) { fv.copy(c).project(fitCam); bx0 = Math.min(bx0, fv.x); bx1 = Math.max(bx1, fv.x); by0 = Math.min(by0, fv.y); by1 = Math.max(by1, fv.y); }
+      const D = look.distanceTo(fitCam.position), ex = (bx1 + bx0) / 2, ey = (by0 + by1) / 2;
+      fr.setFromMatrixColumn(fitCam.matrixWorld, 0); look.addScaledVector(fr, ex * th * fitCam.aspect * D);
+      fr.setFromMatrixColumn(fitCam.matrixWorld, 1); look.addScaledVector(fr, ey * th * D);
+    }
+    return { look, pos: fitCam.position.clone(), fov, ox: (bx1 - bx0) / (2 * hx), oy: (by1 - by0) / (2 * hy), fits: bx1 - bx0 <= 1.98 * hx && by1 - by0 <= 1.98 * hy };
+  };
+  return { place, T, N };
+}
+// the free part of an upright screen: under the header, above the caption. Measured now and then, not every frame
+let stageArea = null, stageAt = -1e9;
+function freeStage() {
+  const now = performance.now();
+  if (!stageArea || now - stageAt > 500) {
+    stageAt = now;
+    const f = $('#bottom'), h = f.offsetHeight - parseFloat(getComputedStyle(f).paddingTop);
+    stageArea = { t: $('#top').offsetHeight + (innerWidth > 820 ? 14 : 0), b: innerHeight - h - 10, l: 0, r: innerWidth };
   }
+  return stageArea;
+}
+const STAGE = { d: 5.75, al: .2, w: .7, h: .58, wide: .87 };          // metres back, radians off centre, share of the free width and height
+// panoramas may span the screen; the rest leave room for their label, so it is seen whole or not at all
+const isWide = w => w.ow / w.oh > 1.5;
+const spanOf = w => isWide(w) ? STAGE.wide : Math.min(STAGE.w, w.ow / (w.ow + 2 * (PLAQUE.off + PLAQUE.w) + .14));
+const stages = new Map(); let stageKey = '';
+function stage(w) {
+  const a = freeStage(), key = [innerWidth, innerHeight, Math.round(a.t), Math.round(a.b)].join();
+  if (key !== stageKey) { stages.clear(); stageKey = key; }
+  if (stages.has(w)) return stages.get(w);
+  const f = framer(w, a, STAGE.al, THREE.MathUtils.lerp(EYE, w.y, .45));
+  const span = spanOf(w); let lo = 18, hi = 95;                                               // the lens that makes it exactly the size we want
+  for (let k = 0; k < 16; k++) { const m = (lo + hi) / 2, c = f.place(STAGE.d, m); if (Math.max(c.ox / span, c.oy / STAGE.h) > 1) lo = m; else hi = m; }
+  const c = f.place(STAGE.d, hi), p = polar(c.pos), l = polar(c.look);
+  const g = { pa: wrap(p[0] - w.theta), pr: p[1], py: p[2], la: wrap(l[0] - w.theta), lr: l[1], ly: l[2], fov: hi };
+  stages.set(w, g); return g;
+}
+// where to stand to see a window with the moon in it: the nearest one, from the spot that brings the moon into its panes
+function vista(at) {
+  const per = TAU / MOONS, a = freeStage(), fullH = innerHeight * 2 - (a.t + a.b), D = CW - 1.35;
+  let best = null, bc = 1e9;
+  for (const b of bays.bays) {
+    const off = wrap(b - at); if (Math.abs(off) > .5) continue;
+    for (let q = -1.7; q <= 1.7; q += .1) {
+      const p = P(b + q / (R - 1.35), R - 1.35, 1.55), t = P(b, RI, 0), az = Math.atan2(t.x - p.x, -(t.z - p.z));
+      const m = az + .144, ma = m - per * Math.floor(m / per) - per / 2;     // the moon stands this far to the side of the window's middle
+      const cost = Math.abs(ma - .045) * 30 + Math.abs(off) * 3 + Math.abs(q) * .35;
+      if (cost < bc) { bc = cost; best = { pos: p, look: P(b, RI, 2.02) }; }
+    }
+  }
+  best.fov = 2 * Math.atan(fullH / innerWidth * 1.78 / D) * 180 / Math.PI;
+  return best;
+}
+let turned = false, tu = 0, tuV = 0, outside = null;                 // turned towards the windows: 0 = paintings, 1 = windows
+const headingOf = v => Math.atan2(v.x, -v.z);
+function phoneWalk(y, pos, look, lift, dt) {
+  const g = stage(facing(yawTarget));
+  if (!ph) ph = { ...g }; else for (const k in g) ph[k] = damp(ph[k], g[k], 2.3, dt);
+  // on the move you look a little further down the hall, then square up to the painting as you arrive
+  swing = damp(swing, clamp(Math.abs(yawV) * MID / 2.7, 0, 1), 4, dt);
+  pos.copy(P(y + ph.pa - swing * .035, ph.pr, ph.py + lift));
+  look.copy(P(y + ph.la + swing * .035, ph.lr, ph.ly));
+  fovTarget = ph.fov * (1 + swing * .05);
+  if (tu > .0005 && outside) {                                       // turning round: through the length of the hall, never through the wall
+    const e = tu * tu * (3 - 2 * tu), dA = look.clone().sub(pos), dB = outside.look.clone().sub(outside.pos);
+    const hA = headingOf(dA), hB = hA + ((headingOf(dB) - hA) % TAU + TAU) % TAU, h = hA + (hB - hA) * e;
+    const pitch = d => Math.atan2(d.y, Math.hypot(d.x, d.z)), pt = pitch(dA) + (pitch(dB) - pitch(dA)) * e;
+    pos.lerp(outside.pos, e);
+    look.set(Math.sin(h) * Math.cos(pt), Math.sin(pt), -Math.cos(h) * Math.cos(pt)).multiplyScalar(6).add(pos);
+    fovTarget = THREE.MathUtils.lerp(fovTarget, outside.fov, e) + Math.sin(Math.PI * e) * 9;      // a wider lens in mid-turn takes in the hall
+    camera.fov = fovTarget; snapCam = true;                          // the turn is already smooth: follow it exactly
+  }
+}
+function turnTo(windows) {
+  if (windows && (!portrait() || mode !== 'walk')) return;
+  if (windows && !turned) { outside = vista(yaw); hideWelcome(); }
+  turned = windows; body.classList.toggle('turned', windows);
+  if (windows) body.classList.add('been-out');
+}
+
+// stand in the middle of the hall a few steps back, turned a little towards the wall you are looking at
+// (side: +1 = the wall on your left as you walk)
+function walkPose(y, pos, look, lift = 0, side = 1, dt = 0) {
+  if (portrait()) { phoneWalk(y, pos, look, lift, dt); return; }
   const back = 4.6 / MID, ahead = 4.5 / MID;
   pos.copy(P(y + hd * back, MID - side * .55, EYE + lift));
   look.copy(P(y - hd * ahead, MID + side * 1.9, 1.85));
@@ -996,7 +1088,7 @@ function walkPose(y, pos, look, lift = 0, side = 1) {
 // on portrait screens the scene is lifted so the art sits between the header and the controls
 function viewShift() {
   if (mode === 'focus') return panelSize();
-  if (portrait()) return { x: 0, y: Math.round(clamp(innerHeight * .2, 110, 230)) };
+  if (portrait()) { const a = freeStage(); return { x: 0, y: innerHeight - (a.t + a.b) }; }
   return { x: 0, y: 0 };
 }
 walkPose(yaw + hd * .16, camPos, camLook);
@@ -1062,7 +1154,7 @@ function updateWhere() {
   if (f !== lastFacing) {
     lastFacing = f;
     const el = $('.where-facing');
-    $('#facing-title').textContent = f.work.title; $('#facing-artist').textContent = `${f.work.artist}, ${f.work.year}`;
+    $('#facing-title').textContent = f.work.title; fitCaption(); $('#facing-artist').textContent = `${f.work.artist}, ${f.work.year}`;
     $('#facing-count').textContent = ` · ${f.index + 1} / ${total}`;
     el.classList.remove('swap'); void el.offsetWidth; el.classList.add('swap');
     mapActive(f);
@@ -1101,41 +1193,23 @@ function mapUpdate() {}
 
 /* ───────────────────────── Focus ───────────────────────── */
 // the clear part of the screen in a close-up: under the header, beside or above the card
+const sheet = () => innerWidth <= 820 && portrait();                 // the card is a sheet along the bottom edge
 function clearArea() {
   const top = $('#top').getBoundingClientRect().bottom, card = $('#panel .pcard');
-  if (innerWidth <= 820) return { t: top + 13, b: innerHeight - card.offsetHeight - 13, l: 11, r: innerWidth - 11 };
+  if (sheet()) return { t: top + 13, b: innerHeight - card.offsetHeight - 13, l: 11, r: innerWidth - 11 };
+  if (innerWidth <= 820) return { t: top + 8, b: innerHeight - 10, l: card.getBoundingClientRect().width + 26, r: innerWidth - 12 };     // a phone held sideways
   return { t: top + 14, b: innerHeight - 18, l: card.offsetWidth + 18 + 30, r: innerWidth - 16 };
 }
 function panelSize() { const a = clearArea(); return { x: innerWidth - (a.l + a.r), y: innerHeight - (a.t + a.b) }; }
 
 // The close-up: you stand squarely in front of the painting, as close as it takes for it to fill the clear part of
 // the screen. A few degrees off centre, just enough for the frame to keep its depth.
-const fitCam = new THREE.PerspectiveCamera(), fv = new THREE.Vector3(), fr = new THREE.Vector3();
 const ANGLE = () => portrait() ? .035 : .06;
 let shot = null;
 function closeUp(w) {
   const a = clearArea(), key = [w.index, innerWidth, innerHeight, Math.round(a.t), Math.round(a.b), Math.round(a.l)].join();
   if (shot && shot.key === key) return shot;
-  const fullW = innerWidth * 2 - (a.l + a.r), fullH = innerHeight * 2 - (a.t + a.b);
-  const hx = (a.r - a.l) / fullW, hy = Math.max(120, a.b - a.t) / fullH, al = ANGLE();
-  const wallP = (x, y, z) => P(w.theta + x / R, R - z, y);
-  const C = wallP(0, w.y, .1), T = new THREE.Vector3(Math.cos(w.theta), 0, Math.sin(w.theta)), N = P(w.theta, -1, 0);
-  const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => wallP(i * w.ow / 2, w.y + j * w.oh / 2, w.F.d));
-  const eye = w.y, dMax = CW - 1.15;
-  function place(d, fov) {
-    fitCam.fov = fov; fitCam.aspect = fullW / fullH; fitCam.updateProjectionMatrix();
-    fitCam.position.copy(C).addScaledVector(N, d * Math.cos(al)).addScaledVector(T, -d * Math.sin(al)); fitCam.position.y = eye;
-    const look = C.clone(), th = Math.tan(fov * Math.PI / 360); let bx0, bx1, by0, by1;
-    for (let k = 0; k < 6; k++) {
-      fitCam.lookAt(look); fitCam.updateMatrixWorld();
-      bx0 = by0 = 9; bx1 = by1 = -9;
-      for (const c of corners) { fv.copy(c).project(fitCam); bx0 = Math.min(bx0, fv.x); bx1 = Math.max(bx1, fv.x); by0 = Math.min(by0, fv.y); by1 = Math.max(by1, fv.y); }
-      const D = look.distanceTo(fitCam.position), ex = (bx1 + bx0) / 2, ey = (by0 + by1) / 2;
-      fr.setFromMatrixColumn(fitCam.matrixWorld, 0); look.addScaledVector(fr, ex * th * fitCam.aspect * D);
-      fr.setFromMatrixColumn(fitCam.matrixWorld, 1); look.addScaledVector(fr, ey * th * D);
-    }
-    return { look, pos: fitCam.position.clone(), fov, ox: (bx1 - bx0) / (2 * hx), oy: (by1 - by0) / (2 * hy), fits: bx1 - bx0 <= 1.98 * hx && by1 - by0 <= 1.98 * hy };
-  }
+  const { place, T, N } = framer(w, a, ANGLE(), w.y), dMax = CW - 1.15;
   let best = null;
   for (const fov of [42, 46, 50, 56, 62, 70, 80, 90, 100]) {
     for (let d = 1.15; d <= dMax && !best; d += .06) { const c = place(d, fov); if (c.fits) best = c; }
@@ -1149,23 +1223,26 @@ const FAR = 15;
 function isFar(it) { return Math.abs(wrap(it.theta - yaw)) * MID > FAR; }
 function land(it) {
   dissolve();
-  yawTarget = nearest(it.theta, yaw); yaw = yawTarget - 2.6 / MID; yawV = 0; frameW = it.ow || 1.5; snapCam = true;
+  yawTarget = nearest(it.theta, yaw); yaw = yawTarget - 2.6 / MID; yawV = 0; snapCam = true; ph = null; turned = false; tu = tuV = 0; body.classList.remove('turned');
 }
 // anyone who sets off while the lights are still coming on gets all of them at once
 function endIntro() {
   if (mode !== 'intro') return;
   lamps.forEach((l, i) => ignite(i, Math.random() * .4, true));
   mode = 'walk'; kPos = 1.9; yawV = 0; body.classList.add('live');
+  if (tu > .3) { dissolve(); ph = null; snapCam = true; }          // left during the opening turn: melt straight to the paintings
+  tu = tuV = 0; body.classList.remove('opening');
 }
 function travel(it) {
-  endIntro(); hideWelcome();
+  endIntro(); hideWelcome(); turnTo(false);
+  if (portrait() && it.kind === 'wing') it = works.find(w => w.wing === it.wing);     // upright, a room begins with its first painting
   if (isFar(it)) land(it); else yawTarget = nearest(it.theta, yaw);
 }
 function focus(w) {
   if (!w) return;
   endIntro(); hideWelcome();
   closeIndex();
-  if (isFar(w)) {                                       // arrive just before it, then step in
+  if (isFar(w) || tu > .04) {                           // arrive just before it, then step in
     land(w); walkPose(yaw, camPos, camLook, 0, lookSide); cp = polar(camPos); cl = polar(camLook); cpV = [0, 0, 0]; clV = [0, 0, 0]; snapCam = false;
   }
   const was = mode;
@@ -1222,6 +1299,10 @@ function fillPanel(w) {
 }
 
 // on phones a title keeps to one line: long ones are set a little smaller rather than cut off
+function fitCaption() {
+  const e = $('#facing-title'); e.style.fontSize = '';
+  if (innerWidth <= 820 && e.scrollWidth > e.clientWidth + 1) e.style.fontSize = Math.max(16, parseFloat(getComputedStyle(e).fontSize) * e.clientWidth / e.scrollWidth * .985) + 'px';
+}
 function fitTitle() {
   const e = $('#p-title'); e.style.fontSize = '';
   if (innerWidth <= 820 && e.scrollWidth > e.clientWidth) e.style.fontSize = Math.max(13.5, parseFloat(getComputedStyle(e).fontSize) * e.clientWidth / e.scrollWidth * .99) + 'px';
@@ -1238,7 +1319,7 @@ function showTab(which) {
 // when a text is longer than the card, its last line fades to show that it scrolls
 function fadeBody() { const b = $('.p-body'); b.classList.toggle('more', b.scrollHeight - b.clientHeight - b.scrollTop > 6); }
 $('.p-body').addEventListener('scroll', fadeBody, { passive: true });
-addEventListener('resize', () => { fadeBody(); fitTitle(); });
+addEventListener('resize', () => { fadeBody(); fitTitle(); fitCaption(); stageArea = null; });
 $('#t-story').addEventListener('click', () => showTab('story'));
 $('#t-look').addEventListener('click', () => showTab('look'));
 $('#t-facts').addEventListener('click', () => showTab('facts'));
@@ -1484,6 +1565,8 @@ $('#btn-sound').addEventListener('click', () => {
   $('#btn-sound').setAttribute('aria-pressed', String(on));
   $('#menu-sound-state').textContent = on ? 'On' : 'Off';
 });
+$('#btn-out').addEventListener('click', () => turnTo(!turned));
+$('#out-back').addEventListener('click', () => turnTo(false));
 $('#cta').addEventListener('click', () => { if (mode === 'walk') focus(facing()); });
 $('#btn-full').addEventListener('click', () => {
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
@@ -1494,7 +1577,7 @@ $('#btn-full').addEventListener('click', () => {
   const card = $('#panel .pcard');
   let sy = null, dragY = 0;
   card.addEventListener('pointerdown', e => {
-    if (innerWidth > 820 || e.target.closest('button, a')) return;
+    if (!sheet() || e.target.closest('button, a')) return;
     if (e.clientY - card.getBoundingClientRect().top > 96) return;
     sy = e.clientY; dragY = 0;
     try { card.setPointerCapture(e.pointerId); } catch (err) { /* the pointer already ended */ }
@@ -1528,7 +1611,8 @@ function canStep() {
   return mode !== 'intro' && melt < .3 && performance.now() - lastStep > PACE && Math.abs(wrap(yawTarget - yaw)) * MID < .7;
 }
 function paced(dir) {
-  if (!canStep()) return false;
+  if (turned) { turnTo(false); lastStep = performance.now(); return true; }
+  if (tu > .02 || !canStep()) return false;
   lastStep = performance.now();
   step(dir);
   body.classList.add('walked');
@@ -1569,6 +1653,7 @@ canvas.addEventListener('pointerup', e => {
   canvas.classList.remove('grabbing');
   down = null; dragging = false;
   if (wasDrag) return;
+  if (turned) { turnTo(false); return; }
   ptrX = e.clientX; ptrY = e.clientY;
   const w = pick();
   if (!w) { if (mode === 'focus') unfocus(); return; }
@@ -1598,7 +1683,7 @@ addEventListener('keydown', e => {
   if (mode === 'intro') { if (intro && (e.key === 'Escape' || e.key === ' ')) skipIntro(); return; }
   if (e.key === 'Escape' && body.classList.contains('menu-open')) { closeMenu(); return; }
   if (e.key === 'Escape') {
-    if (Z.open) closeZoom(); else if (body.classList.contains('abouting')) closeAbout(); else if (body.classList.contains('welcoming')) hideWelcome(); else if (body.classList.contains('indexing')) closeIndex(); else unfocus();
+    if (Z.open) closeZoom(); else if (body.classList.contains('abouting')) closeAbout(); else if (body.classList.contains('welcoming')) hideWelcome(); else if (turned) turnTo(false); else if (body.classList.contains('indexing')) closeIndex(); else unfocus();
     return;
   }
   if (Z.open) {
@@ -1732,8 +1817,9 @@ setTimeout(() => loadProgress(1), 12000);           // never keep anyone waiting
 // The header and the rest of the interface arrive with the first lamps.
 const INTRO_T = 7.4;
 function startIntro() {
-  const end = items[0].theta;
-  intro = { t: REDUCE ? INTRO_T : -.2, end, start: end + hd * .14 };
+  const end = portrait() ? works[0].theta : items[0].theta;
+  if (portrait()) { yawTarget = end; if (!REDUCE) body.classList.add('opening'); }
+  intro = { t: REDUCE ? INTRO_T : -.2, end, start: portrait() ? end : end + hd * .14 };
   yaw = intro.start;
   intro.when = lamps.map(l => {
     const ahead = -hd * wrap(l.theta - end) * MID;
@@ -1746,6 +1832,7 @@ function startIntro() {
 function skipIntro() {
   if (!intro || mode !== 'intro') return;
   if (intro.t >= INTRO_T - .4) return;
+  if (portrait() && tu > .1) dissolve();                             // skipped during the opening turn: melt to the painting
   intro.t = INTRO_T - .4;
   lamps.forEach((l, i) => ignite(i, Math.random() * .3, true));
 }
@@ -1754,8 +1841,12 @@ function updateIntro(dt) {
   const k = clamp(intro.t / (INTRO_T - .6), 0, 1);
   const e = 1 - Math.pow(1 - k, 3);
   yaw = intro.start + (intro.end - intro.start) * e;
-  frameW = damp(frameW, facing(intro.end).ow, 2.4, dt);
-  walkPose(yaw, wantPos, wantLook, (1 - e) * .1, lookSide);
+  if (portrait() && !REDUCE) {                                       // the opening: the moon in the window, then the turn into the hall
+    outside ||= vista(intro.end);
+    const q = clamp((intro.t - 3.1) / (INTRO_T - 3.3), 0, 1); tu = 1 - q * q * (3 - 2 * q);
+    body.classList.toggle('opening', tu > .12);
+  }
+  walkPose(yaw, wantPos, wantLook, portrait() ? 0 : (1 - e) * .1, lookSide, dt);
   kPos = 4;
   lamps.forEach((l, i) => {
     if (ign[i] === null && intro.t >= intro.when[i]) ignite(i, 0, intro.when[i] > 4 || i % 2 === 1);
@@ -1764,7 +1855,7 @@ function updateIntro(dt) {
   shared.uAmb.value = WALL_AMB * h * h * (3 - 2 * h);
   if (intro.t >= INTRO_T) {
     lamps.forEach((l, i) => ignite(i, 0, true));
-    mode = 'walk'; yawTarget = yaw = intro.end; kPos = 3;
+    mode = 'walk'; yawTarget = yaw = intro.end; kPos = 3; tu = tuV = 0; body.classList.remove('opening');
     body.classList.add('live');
     const id = location.hash.slice(1), w = works.find(x => x.work.id === id);
     if (w) setTimeout(() => focus(w), 300); else setTimeout(showWelcome, 500);
@@ -1821,7 +1912,7 @@ function frame(now) {
   pull = damp(pull, pullTo, pullTo ? 14 : 5, dt); if (!pullTo && Math.abs(pull) < .002) pull = 0;
   if (mode === 'intro') {
     if (intro) updateIntro(dt);
-    else walkPose(yaw + hd * .14, wantPos, wantLook, 0, lookSide);
+    else { if (portrait() && !REDUCE) { outside ||= vista(works[0].theta); tu = 1; } walkPose(portrait() ? works[0].theta : yaw + hd * .14, wantPos, wantLook, 0, lookSide, dt); }
   } else if (mode === 'walk') {
     const prev = yaw;
     // a stroll: it gathers pace gently, never goes faster than a walk, and slows before the next painting
@@ -1829,9 +1920,10 @@ function frame(now) {
     yaw += d; yawV = v;
     const stepM = Math.abs(wrap(yaw - prev)) * MID;
     walked += stepM;
-    frameW = damp(frameW, facing(yawTarget).ow, 2.4, dt);
     const bob = Math.sin(walked * 2.2) * .025 * clamp(stepM / dt / 3, 0, 1);
-    walkPose(yaw + pull / MID, wantPos, wantLook, bob, lookSide);
+    if (!portrait() && (turned || tu)) { turnTo(false); tu = 0; }
+    [tu, tuV] = spring(tu, turned ? 1 : 0, tuV, .95, dt); if (!turned && tu < .001) tu = tuV = 0;
+    walkPose(yaw + pull / MID, wantPos, wantLook, portrait() ? bob * .5 : bob, lookSide, dt);
     wantLook.addScaledVector(tmp.set(Math.cos(yaw), 0, Math.sin(yaw)), -hd * pxS * .5); wantLook.y -= pyS * .45;
     shared.uAmb.value = damp(shared.uAmb.value, WALL_AMB, 2, dt);
     kPos = damp(kPos, 8, .9, dt);
@@ -1853,7 +1945,7 @@ function frame(now) {
   camera.position.copy(camPos);
   camera.lookAt(camLook);
 
-  if (mode !== 'focus') fovTarget = baseFov();
+  if (mode !== 'focus' && !portrait()) fovTarget = baseFov();
   camera.fov = damp(camera.fov, fovTarget, 2.1, dt);
   const ps = viewShift();
   offX = damp(offX, ps.x, 2.2, dt); offY = damp(offY, ps.y, 2.2, dt);
