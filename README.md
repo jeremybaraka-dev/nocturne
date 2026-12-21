@@ -43,17 +43,19 @@ It holds up under a crowd because there is no server code at all. The page, styl
 Phones get the same walk down the hall, composed for a tall screen:
 
 - the curved wall sweeps across the screen: the painting you are at is near and whole, the next ones follow it round the bend, with the ceiling above and their reflections in the marble below. The paintings hang closer together than on a computer, so three or four are in view at once, and the lens adapts to the shape of the screen
-- the visit opens exactly as on a computer: a dark hall, then the lamps come on one painting after another; "Look outside" turns you to the windows at any time
+- the visit opens exactly as on a computer: a dark hall, then the lamps come on one painting after another
 - close-ups are straight on and fill the space above a slim sheet, whose height never changes; date, size and museum sit in their own Details tab
-- a full-width header with an index button and a menu of the four rooms; a slim caption that never changes height, so the art never shifts
+- a full-width header with an index button and a menu of the four rooms
+- a panel along the bottom edge, the header's twin: room, title and artist, "Step closer", previous and next, and the four rooms as one fine line. Slide a finger along the line and the caption names each painting as you pass it; let go and you are there. Its height never changes, so the art never shifts
 - the view gives under your finger and one swipe is one painting: swipe left or up to walk on, tap a painting to step closer, drag the card down to step back
-- a lighter renderer (fewer new pixels per frame, a smaller reflection) for phone graphics chips
+- a lighter renderer (fewer new pixels per frame, a smaller reflection) for phone graphics chips; the part of the hall hidden behind the two solid bars is not drawn at all
 
 To preview the phone hall on a desktop browser, add `?mobile` to the address and make the window tall and narrow.
 
 ## How it is built
 
 - [three.js](https://threejs.org) (loaded from jsDelivr) renders the hall: custom shaders for the walls, lamps, skylight and marble floor, a planar reflection, bloom and a light colour grade
+- The lighting works like a museum's: while the hall is dark each lamp draws its own bright pool, and once the house lights are up they join into one even wash along both walls. Dark paintings get a little more light than bright ones, so all of them are equally easy to see
 - Every material has real texture: veined black marble laid in single slabs with brass joints, white marble doorways and skirting, woven silk damask, gilded and slightly worn frames, brass, velvet, and a canvas weave on the paintings. They all come from one 310 KB sheet of grey tiles (`assets/surfaces.webp`), unpacked on the graphics chip while the page loads
 - Paintings load in two passes: a light 500px image first, then sharper versions streamed in nearest-first while you walk
 - All sound is synthesised in the browser (light-switch clicks only, no music)

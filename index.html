@@ -23,7 +23,7 @@
 <link rel="preconnect" href="https://upload.wikimedia.org" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400;1,500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=135">
+<link rel="stylesheet" href="style.css?v=141">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
@@ -35,7 +35,7 @@
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/objects/Reflector.js" crossorigin>
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/postprocessing/Pass.js" crossorigin>
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/utils/BufferGeometryUtils.js" crossorigin>
-<link rel="modulepreload" href="js/main.js?v=134">
+<link rel="modulepreload" href="js/main.js?v=146">
 <link rel="modulepreload" href="js/works.js?v=71">
 <link rel="modulepreload" href="js/audio.js?v=50">
 <link rel="modulepreload" href="js/ornament.js?v=60">
@@ -124,33 +124,22 @@
 
 <div id="hover-tip" aria-hidden="true"></div>
 
-<!-- ───────── Phones: turn round to the windows ───────── -->
-<button id="btn-out" class="hud" aria-label="Look out of the windows">
-  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 21V10a6 6 0 0 1 12 0v11M4 21h16M12 4v17M6 14.5h12"/></svg>
-  <span>Look outside</span>
-</button>
-<div id="outside" aria-live="polite">
-  <p>Across the hall</p>
-  <h2>The sea by moonlight</h2>
-  <button class="cta" id="out-back">Back to the paintings</button>
-</div>
-
 <footer id="bottom" class="hud">
   <div class="where" aria-live="polite">
-    <p class="where-label">You are standing in</p>
     <p class="where-wing"><span id="wing-no">I</span><span id="wing-name">Good &amp; Evil</span></p>
-    <p class="where-facing"><span class="facing-word">Facing</span> <em id="facing-title">The Chess Players</em> <span class="facing-meta"><span id="facing-artist">Moritz Retzsch</span><span id="facing-count"></span></span></p>
-    <button class="cta" id="cta">Step closer <span aria-hidden="true">→</span></button>
+    <p class="where-facing"><em id="facing-title">The Chess Players</em> <span class="facing-meta"><span id="facing-artist">Moritz Retzsch</span></span></p>
   </div>
 
   <nav class="rail" aria-label="The collection in walking order">
     <div class="rail-wings" id="rail-wings" aria-hidden="true"></div>
     <div class="rail-track" id="rail-track"><span class="rail-line" aria-hidden="true"></span><span class="rail-now" id="rail-now" aria-hidden="true"></span></div>
+    <div class="rooms" id="rooms" role="slider" tabindex="0" aria-label="Your place in the collection" aria-valuemin="1" aria-valuemax="60" aria-valuenow="1"></div>
     <p class="hint"><span class="hint-desk">Scroll, drag or use ← → to walk · click a painting to step closer</span><span class="hint-touch">Swipe to walk · tap a painting to step closer</span></p>
   </nav>
 
   <div class="walk">
     <p class="rail-count"><span id="rail-now-n">1</span><small> / <span id="rail-total">60</span></small></p>
+    <button class="cta" id="cta">Step closer</button>
     <div class="arrows">
       <button class="round" id="prev" aria-label="Previous painting"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
       <button class="round" id="next" aria-label="Next painting"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
@@ -277,6 +266,6 @@
 
 <noscript><p class="nojs">Jeremy’s Gallery needs JavaScript and WebGL to open its doors.</p></noscript>
 
-<script type="module" src="js/main.js?v=134"></script>
+<script type="module" src="js/main.js?v=146"></script>
 </body>
 </html>

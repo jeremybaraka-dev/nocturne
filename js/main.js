@@ -4,7 +4,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WORKS, WINGS, img, source } from './works.js?v=71';
 import { layoutBays, BAY_GLSL, buildWindows } from './windows.js?v=132';
-import { buildNight, MOONS } from './night.js?v=132';
+import { buildNight } from './night.js?v=132';
 import { furnish } from './furniture.js?v=132';
 import { Sound } from './audio.js?v=50';
 import { weld } from './weld.js?v=132';
@@ -164,8 +164,11 @@ const LAMP_GLSL = /* glsl */`
   float pool(float dx, float dy, vec4 L) {
     float wx = L.z * (1. + clamp(-dy / (L.w * 2.2), -.22, .35));
     vec2 q = vec2(dx / wx, dy / L.w);
-    float e = length(q);
-    return exp(-pow(e, 5.) * 1.35) + smoothstep(1.02, .78, e) * smoothstep(.15, .85, q.y) * .2 + exp(-e * e * .85) * .28;
+    float e = length(q), wash = exp(-e * e * .6) * 1.1, house = clamp(uAmb * 1.25, 0., 1.);
+    if (house > .999) return wash;
+    float crisp = exp(-pow(e, 5.) * 1.35) + smoothstep(1.02, .78, e) * smoothstep(.15, .85, q.y) * .2 + exp(-e * e * .85) * .28;
+    // in the dark each lamp draws its own bright pool; with the house lights up they join into one even wash
+    return mix(crisp, wash, house);
   }
 `;
 // vertex shaders cannot use fwidth, so they get the helpers without aaLine
@@ -195,11 +198,12 @@ function onWall(obj, theta, r, y, side = 0) {
 // texture so it stays calm at a distance; the repeat is fitted to go round the ring a whole number of times.
 // Above the brass rail: a frieze of laurel swags, a projecting cornice with dentils, then a softly lit cove.
 const Y_RAIL = H - (MOBILE ? 1.32 : 1.72), FR_H = MOBILE ? .44 : .56, Y_FR = Y_RAIL + .09, Y_COR = Y_FR + FR_H + .05;
-const DAM_H = (Y_RAIL - .18) / (MOBILE ? 3 : 4), DAM_W = DAM_H / 1.5;
+const Y_DADO = .67;                                                // a panelled dado under the damask, lower than any frame
+const DAM_H = (Y_RAIL - Y_DADO) / (MOBILE ? 3 : 4), DAM_W = DAM_H / 1.5;
 const damask = { value: damaskTexture(MOBILE ? 512 : 1024, 6) };
 const frieze = { value: friezeTexture(MOBILE ? 1024 : 2048, 6) };
 const WALL_VS = `varying vec3 vW; varying vec2 vD, vC; varying float vF; uniform float uRep, uRepF, uRepC;
-  void main(){ vec4 w = modelMatrix * vec4(position,1.); vW = w.xyz; vF = uv.x * uRepF; vC = vec2(uv.x * uRepC, w.y / .62); vD = vec2(uv.x * uRep, (w.y - .18) / ${DAM_H.toFixed(5)}); gl_Position = projectionMatrix * viewMatrix * w; }`;
+  void main(){ vec4 w = modelMatrix * vec4(position,1.); vW = w.xyz; vF = uv.x * uRepF; vC = vec2(uv.x * uRepC, w.y / .62); vD = vec2(uv.x * uRep, (w.y - ${Y_DADO}) / ${DAM_H.toFixed(5)}); gl_Position = projectionMatrix * viewMatrix * w; }`;
 const uBay = { value: bays.tex };
 function wallMaterial(inner) {
   return new THREE.ShaderMaterial({
@@ -228,7 +232,7 @@ function wallMaterial(inner) {
         }
         vec3 alb = vec3(.905, .898, .884);
         vec4 silk = texture2D(uSilk, vC, -.7), plas = texture2D(uPlas, vC * .5, -.7);
-        float zone = step(.2, y) * smoothstep(${(Y_RAIL - .02).toFixed(3)}, ${(Y_RAIL - .05).toFixed(3)}, y);
+        float zone = smoothstep(${Y_DADO}, ${(Y_DADO + .006).toFixed(3)}, y) * smoothstep(${(Y_RAIL - .02).toFixed(3)}, ${(Y_RAIL - .05).toFixed(3)}, y);
         float dm = texture2D(uDam, vD, -.7).r;
         // the lamps hang above, so the upper edge of the relief catches light and the lower edge falls into shade
         float edge = texture2D(uDam, vD - vec2(0., .0045), -.7).r - texture2D(uDam, vD + vec2(0., .0045), -.7).r;
@@ -236,7 +240,7 @@ function wallMaterial(inner) {
         vec3 hd = normalize(vec3(0., .75, .66) + see); vec2 sky = 1. - hd.xy * hd.xy; sky *= sky; sky *= sky;
         satin = satin + sky.yx * uAmb * .8;
         float shine = mix(satin.x, satin.y * .62, dm);
-        alb = mix(alb, alb * vec3(.885, .86, .828), dm * zone);
+        alb = mix(alb, alb * vec3(.872, .846, .812), dm * zone);
         alb += edge * zone * vec3(.07, .067, .062);
         alb *= 1. + zone * ((silk.g - .5) * .30 + (silk.r - .5) * .10 + (silk.a - .5) * .07 + (silk.b - .5) * .05);
         alb += zone * vec3(.10, .096, .088) * (shine - .42) * (.7 + .6 * silk.b);
@@ -250,15 +254,26 @@ function wallMaterial(inner) {
         vec3 ground = vec3(.74, .705, .635), gold = vec3(.74, .575, .315);
         alb = mix(alb, mix(ground, vec3(.95, .94, .915), smoothstep(.1, .5, fz.r)) + lift * .13, inF);
         alb = mix(alb, gold * (.85 + lift * .9) * (.72 + .56 * plas.a), inF * smoothstep(.35, .7, fz.g));
+        // the dado: painted panels in a raised moulding, lit from above, under a white rail with a gilded edge
+        float mw = 6.2831853 * rr / floor(6.2831853 * rr / 1.34 + .5), py = abs(y - .405) - .155;
+        float px = (abs(fract(ang * rr / mw) - .5) - .5) * mw + .055, sd = max(px, py), fw = fwidth(y) * .8 + 1e-4, edgeLine = aaLine(y - ${(Y_DADO + .013).toFixed(3)}, .0065);
+        if (y < ${(Y_DADO + .03).toFixed(3)}) {
+          float seen = clamp(1.25 - fw * 55., 0., 1.), up = py > px ? sign(y - .405) : 0., lowWall = smoothstep(${(Y_DADO + .004).toFixed(3)}, ${(Y_DADO - .002).toFixed(3)}, y);
+          float bead = smoothstep(.0125 + fw, .0125 - fw, abs(sd + .0125)), slope = clamp((sd + .0125) / .008, -1., 1.);
+          alb = mix(alb, vec3(.925, .915, .895) * (1. + (plas.g - .5) * .12), lowWall);
+          alb *= 1. + bead * seen * (up * slope * .34 - (up == 0. ? .13 * abs(slope) : .03)) - .05 * smoothstep(fw, -fw, sd + .025) * seen;
+          alb *= 1. - .26 * smoothstep(${(Y_DADO - .085).toFixed(3)}, ${(Y_DADO - .04).toFixed(3)}, y) * smoothstep(${(Y_DADO - .030).toFixed(3)}, ${(Y_DADO - .037).toFixed(3)}, y);   // the shadow under the rail
+          alb = mix(alb, gold * 1.05, edgeLine);
+        }
         // gilded fillets under and over it
         float fil = aaLine(y - ${Y_RAIL.toFixed(3)}, .016) + aaLine(y - ${(Y_FR + FR_H + .02).toFixed(3)}, .012);
         alb = mix(alb, gold * (1.05 - .35 * step(y, ${Y_RAIL.toFixed(3)})), clamp(fil, 0., 1.));
         alb *= 1. - .5 * aaLine(y - (uH - .02), .02);
-        float grad = (.66 + .34 * smoothstep(0., 1.8, y)) * (1. - .28 * smoothstep(2.8, uH - .9, y));
+        float grad = (.79 + .07 * smoothstep(0., 1.6, y)) * (1. - .06 * smoothstep(2.8, uH - .9, y))${inner ? ' * 1.17' : ''};   // no lamps hang on the window side, so the house lights give it a little more
         float cove = smoothstep(uH - 1.6, uH - .05, y) * .5;
         float glow = step(${(Y_COR + .3).toFixed(3)}, y) * exp(-(y - ${(Y_COR + .3).toFixed(3)}) * 2.6);           // light hidden behind the cornice
-        float ao = mix(.52, 1., smoothstep(.2, .5, y));
-        vec3 col = alb * (vec3(1., .985, .952) * uAmb * (grad + cove * .55) + vec3(1., .84, .62) * uAmb * glow * .5 + vec3(1., .87, .71) * light * .58) * ao;
+        float ao = mix(.74, 1., smoothstep(.2, .36, y));
+        vec3 col = alb * (vec3(1., .985, .952) * uAmb * (grad + cove * .55) + vec3(1., .84, .62) * uAmb * glow * .5 + vec3(1., .925, .82) * light * mix(.58, .235, clamp(uAmb * 1.22, 0., 1.))) * ao;
         gl_FragColor = vec4(col, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -352,7 +367,7 @@ furnish({ scene, P, RI, bays: bays.bays, piers: bays.piers, tall: !MOBILE, surfa
         col = mix(col, vec3(.8, .58, .27), clamp(aaLine(e, .009) + aaLine(e - 1., .009) + aaLine(d - 2.44, .02), 0., 1.));
         vec4 plas = texture2D(uPlas, vW.xz * .9, -.7);
         col *= 1. + (plas.g - .5) * .22 + (plas.r - .5) * .22 + (plas.a - .5) * .16;
-        col *= uAmb * (.44 + .3 * smoothstep(.9, 0., d) + .2 * smoothstep(1.4, 2.5, d));
+        col *= uAmb * (.60 + .20 * smoothstep(.9, 0., d) + .14 * smoothstep(1.4, 2.5, d));
         if (r > l0 && r < l1) {
           float u = (r - l0) / (l1 - l0);
           float cell = mod(arc, 1.35) - .675;
@@ -446,7 +461,7 @@ let floor;
         float strip = max(aaLine(dw - band, .005), aaLine(di - band, .005));
         vec3 V = normalize(cameraPosition - vW);
         float fr = .05 + .95 * pow(1. - clamp(V.y, 0., 1.), 5.);
-        vec3 col = base * (1. + uAmb * 1.4 + spill * 2.4) + refl * mix(.075, .34, fr) + moonlit * vec3(.055, .078, .13) * (1. - .5 * uAmb);
+        vec3 col = base * (1. + uAmb * 1.4 + spill * 2.4) + refl * mix(.10, .40, fr) + moonlit * vec3(.055, .078, .13) * (1. - .5 * uAmb);
         col = mix(col, vec3(.62, .46, .24) * (.12 + uAmb * .55 + spill * .5) + refl * .25, strip);
         col *= mix(.5, 1., smoothstep(0., .3, dw)) * mix(.5, 1., smoothstep(0., .3, di));
         gl_FragColor = vec4(safe(col), 1.);
@@ -718,7 +733,7 @@ const shadowTex = (() => {
 })();
 const cropOf = ({ crop: [x0, y0, x1, y1] = [0, 0, 1, 1] }) => new THREE.Vector4(x0, 1 - y1, x1 - x0, y1 - y0);
 const paintFS = /* glsl */`
-  uniform sampler2D map; uniform float uLamp, uHover, uReady, uAmb, uArch; uniform vec4 uCrop; uniform vec2 uSize; uniform sampler2D uLinen; uniform float uAge; varying vec2 vUv; varying vec3 vE;
+  uniform sampler2D map; uniform float uLamp, uHover, uReady, uAmb, uArch, uGain; uniform vec4 uCrop; uniform vec2 uSize; uniform sampler2D uLinen; uniform float uAge; varying vec2 vUv; varying vec3 vE;
   void main() {
     vec3 c = mix(vec3(.05), texture2D(map, uCrop.xy + vUv * uCrop.zw, -.9).rgb, uReady);
     c = pow(c, vec3(.88));                                     // open the shadows, which the final grade would otherwise swallow
@@ -738,10 +753,10 @@ const paintFS = /* glsl */`
     // round-topped paintings: the scan's blank corners become dark gilded spandrels
     vec2 q = vec2((vUv.x - .5) / .5, max(0., vUv.y - 1. + uArch) / max(uArch, .01));
     c = mix(c, vec3(.17, .115, .045) * (.8 + .3 * vUv.y), step(.01, uArch) * smoothstep(.968, .982, length(q)));
-    float g = mix(.84, 1.03, smoothstep(0., 1., vUv.y));
+    float g = mix(.95, 1.02, smoothstep(0., 1., vUv.y));
     float e = smoothstep(0., .035, vUv.x) * smoothstep(1., .965, vUv.x) * smoothstep(0., .03, vUv.y) * smoothstep(1., .97, vUv.y);
     float light = .02 + uAmb * .3 + uLamp * g * .78 * mix(.72, 1., e) + uHover * .06;
-    gl_FragColor = vec4(c * light, 1.);
+    gl_FragColor = vec4(c * light * uGain, 1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`;
@@ -761,6 +776,17 @@ const finest = [];                                                 // the last f
 function showTex(w, tex) {
   tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
   w.mat.uniforms.map.value = tex; w.mat.uniforms.uReady.value = 1; restart();
+}
+// a gallery gives dark pictures a little more light, so that all of them are equally easy to see
+const gauge = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+gauge.canvas.width = gauge.canvas.height = 16;
+function balance(w, image) {
+  try {
+    const c = cropOf(w.work), W = image.width, H = image.height;
+    gauge.drawImage(image, c.x * W, (1 - c.y - c.w) * H, c.z * W, c.w * H, 0, 0, 16, 16);
+    const d = gauge.getImageData(0, 0, 16, 16).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += .3 * d[i] + .59 * d[i + 1] + .11 * d[i + 2];
+    w.mat.uniforms.uGain.value = clamp(Math.pow(.43 / Math.max(.05, s / 256 / 255), .34), .95, 1.32);
+  } catch (e) { /* the picture simply keeps the common light */ }
 }
 function pumpHi() {
   const ranked = works.filter(w => w.loTex).sort((a, b) => Math.abs(wrap(a.theta - yaw)) - Math.abs(wrap(b.theta - yaw)));
@@ -813,7 +839,7 @@ for (const w of works) {
   }
 
   const mat = new THREE.ShaderMaterial({
-    uniforms: { map: { value: null }, uLamp: { value: 0 }, uHover: { value: 0 }, uReady: { value: 0 }, uAmb: shared.uAmb, uArch: { value: work.arch || 0 }, uCrop: { value: cropOf(work) }, uSize: { value: new THREE.Vector2(dw, dh) }, uLinen: surfaces.linenTex, uAge: { value: clamp((1880 - (+(String(work.year).match(/\d{4}/) || [1900])[0])) / 260, 0, 1) } },
+    uniforms: { map: { value: null }, uGain: { value: 1 }, uLamp: { value: 0 }, uHover: { value: 0 }, uReady: { value: 0 }, uAmb: shared.uAmb, uArch: { value: work.arch || 0 }, uCrop: { value: cropOf(work) }, uSize: { value: new THREE.Vector2(dw, dh) }, uLinen: surfaces.linenTex, uAge: { value: clamp((1880 - (+(String(work.year).match(/\d{4}/) || [1900])[0])) / 260, 0, 1) } },
     vertexShader: `varying vec2 vUv; varying vec3 vE; void main(){ vUv = uv; vE = (inverse(modelMatrix) * vec4(cameraPosition, 1.)).xyz - position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }`,
     fragmentShader: paintFS,
   });
@@ -832,7 +858,7 @@ for (const w of works) {
   scene.add(shadow);
   w.shadowMat = sm;
 
-  loader.load(img(work, 500), tex => { w.loTex = tex; showTex(w, tex); onLoaded(w); },
+  loader.load(img(work, 500), tex => { w.loTex = tex; balance(w, tex.image); showTex(w, tex); onLoaded(w); },
     undefined, () => { w.loTex = placeholder(work); showTex(w, w.loTex); w.hiFailed = true; onLoaded(w); });
 }
 
@@ -880,7 +906,7 @@ async function drawWallText() {
     x.fillStyle = 'rgba(243,237,226,.5)'; x.font = '500 23px Inter, sans-serif';
     x.fillText(`${w.wing.no}  ·  ${w.index + 1} / ${total}`, 42, 334);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso;
-    const m = new THREE.MeshBasicMaterial({ map: t });
+    const m = new THREE.MeshBasicMaterial({ map: t, transparent: true });
     const lw = PLAQUE.w, lh = lw * 375 / 640;
     const dir = w.side ? -1 : 1;                                  // always to the viewer's right
     const a = w.theta + dir * (w.ow / 2 + PLAQUE.off + lw / 2) / w.r;
@@ -1006,7 +1032,7 @@ const finish = pass({ tMap: { value: sceneRT.texture }, tGlow: { value: glowA.te
     vec2 d = (vUv - .5) * vec2(uAspect, 1.) / max(uAspect, 1.);
     // split tone: a trace of moonlight in the shadows, of candlelight in the highlights
     c += mix(vec3(-.003, .0005, .009), vec3(.007, .001, -.011), smoothstep(.12, .85, dot(c, vec3(.3, .59, .11))));
-    c *= mix(.86, 1., smoothstep(1.1, .3, length(d * 1.25)));
+    c *= mix(.95, 1., smoothstep(1.1, .3, length(d * 1.25)));
     c = mix(c, c * c * (3. - 2. * c), .14) ;
     c = clamp(c, 0., 1.); if (uMix > 0.) c = mix(c, texture2D(tPrev, vUv).rgb, uMix);
     gl_FragColor = vec4(c, 1.); }`);
@@ -1030,7 +1056,23 @@ function sizeScene() {
 }
 sizeScene();
 const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
-function draw(rt) { renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, camera); }
+// On phones the two bars are solid, so the hall behind them is not drawn at all: a third less work for every picture.
+// The moment anything about the page changes the whole picture is drawn again, before a bar has had time to move away.
+const veil = { t: 0, b: 0 }; let veilKey = '', veilFrom = 0;
+function veiled(now) {
+  const key = [body.className, mode, innerWidth, innerHeight].join();
+  if (key !== veilKey) { veilKey = key; veilFrom = now; if (veil.t) restart(); veil.t = veil.b = 0; }
+  if (veil.t || now - veilFrom < 1400 || innerWidth > 820 || !body.classList.contains('live')) return;
+  const a = freeStage();                                            // a margin is kept at both edges, and room for the panel's round corners
+  veil.t = Math.max(1, a.t - 12);
+  veil.b = mode === 'walk' && !/welcoming|menu-open|indexing|abouting/.test(body.className) ? Math.max(0, innerHeight - a.b - 34) : 0;
+}
+function onto(rt) {
+  rt.scissorTest = veil.t > 0;
+  if (veil.t) { const k = rt.height / innerHeight, y = Math.floor(veil.b * k); rt.scissor.set(0, y, rt.width, Math.ceil(rt.height - veil.t * k) - y); }
+  renderer.setRenderTarget(rt);
+}
+function draw(rt) { onto(rt); renderer.clear(); renderer.render(scene, camera); }
 function render(rest = false) {
   mirrored = false;
   const v = camera.view, jx = halton(beat % 32 + 1, 2) - .5, jy = halton(beat % 32 + 1, 3) - .5; beat++;
@@ -1040,7 +1082,7 @@ function render(rest = false) {
     const p = renderer.getPixelRatio();
     nudge(jx / p, jy / p); draw(restRT);
     blend.material.uniforms.uA.value = Math.max(1 / (shots + 1), .09);
-    renderer.autoClear = false; renderer.setRenderTarget(accum); blend.render(renderer); renderer.autoClear = true;
+    renderer.autoClear = false; onto(accum); blend.render(renderer); renderer.autoClear = true;
     shots++;
   } else {
     fitMotion(); nudge(jx * innerWidth / sceneRT.width, jy * innerHeight / sceneRT.height); draw(sceneRT);
@@ -1048,7 +1090,7 @@ function render(rest = false) {
     u.tOld.value = accum.texture; u.uLow.value.set(sceneRT.width, sceneRT.height); u.uFull.value.set(accum.width, accum.height);
     u.uJit.value.set(jx, -jy); u.uNF.value.set(camera.near, camera.far); u.uFresh.value = fresh ? 1 : 0;
     u.uBack.value.copy(eyeNow).invert().premultiply(eyeWas);
-    renderer.setRenderTarget(spare); resolve.render(renderer); [accum, spare] = [spare, accum]; shots = 3;
+    onto(spare); resolve.render(renderer); [accum, spare] = [spare, accum]; shots = 3;
   }
   camera.setViewOffset(v.fullWidth, v.fullHeight, ox, oy, innerWidth, innerHeight);
   // the soft halo round the lamps and the floor's reflection take turns while you move, so no frame carries both
@@ -1096,7 +1138,7 @@ let cp, cl;
 
 const portrait = () => innerWidth < innerHeight;
 let ph = null;                                                       // the pose in use, eased from one painting to the next
-if (/[?&]tune\b/.test(location.search)) { setTimeout(() => { window.Q = Q; window.G = { settle: () => { settle = true; }, closeUp, stage, STAGE, stages, turnTo, get tu() { return tu; }, get melt() { return melt; }, get accum() { return accum; }, resolve, CRISP, scales, clearArea, travel, renderer, render, works, items, R, RI, step, focus, get yaw() { return yaw; }, camera, sceneRT, scene, floor, finish, glowA, dust, beams, restRT, night, get shots() { return shots; }, scales, fitTitle, get resting() { return resting; } }; }); }
+if (/[?&]tune\b/.test(location.search)) { setTimeout(() => { window.Q = Q; window.G = { veil, settle: () => { settle = true; }, closeUp, stage, STAGE, stages, get melt() { return melt; }, get accum() { return accum; }, resolve, CRISP, scales, clearArea, travel, renderer, render, works, items, R, RI, step, focus, get yaw() { return yaw; }, camera, sceneRT, scene, floor, finish, glowA, dust, beams, restRT, night, get shots() { return shots; }, scales, fitTitle, get resting() { return resting; } }; }); }
 // the resting lens; in close-up it may widen so a large painting fits a narrow screen
 const baseFov = () => portrait() ? (ph ? ph.fov : 52) : innerWidth < 900 ? 66 : 60;
 let fovTarget = baseFov();
@@ -1106,8 +1148,7 @@ camera.fov = fovTarget;
 /* ── The upright screen ──
    You stand on the window side of the hall and look along the wall of art as it curves away: the painting you are at
    is whole and near on the left, the next ones follow it round the bend, with the ceiling above and the marble below.
-   The same view as on a wide screen, composed for a tall one. The windows are behind you: the visit opens on them,
-   and you can turn round to them at any time. */
+   The same view as on a wide screen, composed for a tall one. */
 const fitCam = new THREE.PerspectiveCamera(), fv = new THREE.Vector3(), fr = new THREE.Vector3();
 // frames one painting inside a clear part of the screen: a camera d metres away, al radians off centre, centred on it
 function framer(w, a, al, eye) {
@@ -1138,8 +1179,9 @@ function freeStage() {
   const now = performance.now();
   if (!stageArea || now - stageAt > 500) {
     stageAt = now;
-    const f = $('#bottom'), h = f.offsetHeight - parseFloat(getComputedStyle(f).paddingTop);
-    stageArea = { t: $('#top').offsetHeight + (innerWidth > 820 ? 14 : 0), b: innerHeight - h - 10, l: 0, r: innerWidth };
+    const f = $('#bottom');
+    stageArea = innerWidth <= 820 ? { t: $('#top').offsetHeight, b: innerHeight - f.offsetHeight, l: 0, r: innerWidth }     // between the two bars
+      : { t: $('#top').offsetHeight + 14, b: innerHeight - f.offsetHeight - 14, l: 0, r: innerWidth };
   }
   return stageArea;
 }
@@ -1168,45 +1210,12 @@ function stage(w) {
   const g = { pa: wrap(p[0] - w.theta), pr: p[1], py: p[2], la: wrap(l[0] - w.theta), lr: l[1], ly: l[2], fov };
   stages.set(w, g); return g;
 }
-// where to stand to see a window with the moon in it: the nearest one, from the spot that brings the moon into its panes
-function vista(at) {
-  const per = TAU / MOONS, a = freeStage(), fullH = innerHeight * 2 - (a.t + a.b), D = CW - 1.35;
-  let best = null, bc = 1e9;
-  for (const b of bays.bays) {
-    const off = wrap(b - at); if (Math.abs(off) > .5) continue;
-    for (let q = -1.7; q <= 1.7; q += .1) {
-      const p = P(b + q / (R - 1.35), R - 1.35, 1.55), t = P(b, RI, 0), az = Math.atan2(t.x - p.x, -(t.z - p.z));
-      const m = az + .144, ma = m - per * Math.floor(m / per) - per / 2;     // the moon stands this far to the side of the window's middle
-      const cost = Math.abs(ma - .045) * 30 + Math.abs(off) * 3 + Math.abs(q) * .35;
-      if (cost < bc) { bc = cost; best = { pos: p, look: P(b, RI, 2.02) }; }
-    }
-  }
-  best.fov = 2 * Math.atan(fullH / innerWidth * 1.78 / D) * 180 / Math.PI;
-  return best;
-}
-let turned = false, tu = 0, tuV = 0, outside = null;                 // turned towards the windows: 0 = paintings, 1 = windows
-const headingOf = v => Math.atan2(v.x, -v.z);
 function phoneWalk(y, pos, look, lift, dt) {
   const g = stage(facing(yawTarget)); if (settle) ph = null;
   if (!ph) ph = { ...g }; else for (const k in g) ph[k] = damp(ph[k], g[k], 2.3, dt);
   pos.copy(P(y + ph.pa, ph.pr, ph.py + lift));
   look.copy(P(y + ph.la, ph.lr, ph.ly + lift));
   fovTarget = ph.fov;
-  if (tu > .0005 && outside) {                                       // turning round: through the length of the hall, never through the wall
-    const e = tu * tu * (3 - 2 * tu), dA = look.clone().sub(pos), dB = outside.look.clone().sub(outside.pos);
-    const hA = headingOf(dA), hB = hA + ((headingOf(dB) - hA) % TAU + TAU) % TAU, h = hA + (hB - hA) * e;
-    const pitch = d => Math.atan2(d.y, Math.hypot(d.x, d.z)), pt = pitch(dA) + (pitch(dB) - pitch(dA)) * e;
-    pos.lerp(outside.pos, e);
-    look.set(Math.sin(h) * Math.cos(pt), Math.sin(pt), -Math.cos(h) * Math.cos(pt)).multiplyScalar(6).add(pos);
-    fovTarget = THREE.MathUtils.lerp(fovTarget, outside.fov, e) + Math.sin(Math.PI * e) * 9;      // a wider lens in mid-turn takes in the hall
-    camera.fov = fovTarget; snapCam = true;                          // the turn is already smooth: follow it exactly
-  }
-}
-function turnTo(windows) {
-  if (windows && (!portrait() || mode !== 'walk')) return;
-  if (windows && !turned) { outside = vista(yaw); hideWelcome(); }
-  turned = windows; body.classList.toggle('turned', windows);
-  if (windows) body.classList.add('been-out');
 }
 
 // stand in the middle of the hall a few steps back, turned a little towards the wall you are looking at
@@ -1275,22 +1284,21 @@ function markWing(wg) {
   document.querySelectorAll('#menu-wings button').forEach((m, k) => m.setAttribute('aria-current', String(k === i)));
 }
 addEventListener('resize', () => lastWing && markWing(lastWing));
-let lastWing = null, lastFacing = null;
+let lastWing = null, lastFacing = null, scrub = null;                  // scrub: the painting under a finger that is sliding along the line
 function updateWhere() {
-  const wg = wingAt(), f = facing();
+  const f = scrub || facing(), wg = scrub ? scrub.wing : wingAt();
   if (wg !== lastWing) {
     lastWing = wg;
     const el = $('.where-wing');
     $('#wing-no').textContent = wg.no; $('#wing-name').textContent = wg.name;
     markWing(wg);
-    el.classList.remove('swap'); void el.offsetWidth; el.classList.add('swap');
+    el.classList.remove('swap'); if (!scrub) { void el.offsetWidth; el.classList.add('swap'); }
   }
   if (f !== lastFacing) {
     lastFacing = f;
     const el = $('.where-facing');
     $('#facing-title').textContent = f.work.title; fitCaption(); $('#facing-artist').textContent = `${f.work.artist}, ${f.work.year}`;
-    $('#facing-count').textContent = ` · ${f.index + 1} / ${total}`;
-    el.classList.remove('swap'); void el.offsetWidth; el.classList.add('swap');
+    el.classList.remove('swap'); if (!scrub) { void el.offsetWidth; el.classList.add('swap'); }
     mapActive(f);
   }
 }
@@ -1322,6 +1330,33 @@ function mapActive(w) {
   $('#rail-now-n').textContent = w.index + 1;
   ticks.forEach((t, i) => t.classList.toggle('in', works[i].wing === w.wing));
   railWings.forEach((b, k) => b.classList.toggle('on', WINGS[k] === w.wing));
+  roomsShow(w);
+}
+// Upright phones: the four rooms as one fine line that fills with gold as you walk. It is also the quickest way round:
+// slide a finger along it, the caption names each painting as you pass it, and you go where you let go.
+const rooms = $('#rooms'), ROOM_GAP = 6, roomLists = WINGS.map(wg => works.filter(w => w.wing === wg));
+rooms.innerHTML = roomLists.map(l => `<i style="flex-grow:${l.length}"><b></b></i>`).join('') + '<em></em>';
+rooms.setAttribute('aria-valuemax', total);
+const roomBars = [...rooms.querySelectorAll('i')], roomKnob = rooms.querySelector('em');
+const roomAt = w => [ROOM_GAP * WINGS.indexOf(w.wing), .018 + .964 * (w.index + .5) / total];     // pixels of gaps before it, share of the rest (the marker stays inside both ends)
+function roomsShow(w) {
+  const k = WINGS.indexOf(w.wing), l = roomLists[k];
+  roomBars.forEach((b, i) => { b.classList.toggle('on', i === k); b.firstChild.style.transform = `scaleX(${i < k ? 1 : i > k ? 0 : (w.index - l[0].index + .5) / l.length})`; });
+  const [px0, share] = roomAt(w);
+  roomKnob.style.left = `calc(${px0}px + (100% - ${ROOM_GAP * (WINGS.length - 1)}px) * ${share.toFixed(5)})`;
+  rooms.setAttribute('aria-valuenow', w.index + 1); rooms.setAttribute('aria-valuetext', `${w.work.title}, ${w.wing.name}`);
+}
+{
+  const under = e => {
+    const r = rooms.getBoundingClientRect(), x = e.clientX - r.left, W = r.width - ROOM_GAP * (WINGS.length - 1);
+    return works.reduce((a, w) => { const [g, s] = roomAt(w), d = Math.abs(g + s * W - x); return d < a[1] ? [w, d] : a; }, [works[0], 1e9])[0];
+  };
+  const slide = e => { const w = under(e); if (w !== scrub) { scrub = w; updateWhere(); } };
+  const drop = go => { if (!scrub) return; const w = scrub; scrub = null; rooms.classList.remove('hold'); if (go) { walkTo(w); body.classList.add('walked'); } updateWhere(); };
+  rooms.addEventListener('pointerdown', e => { rooms.classList.add('hold'); try { rooms.setPointerCapture(e.pointerId); } catch (err) { /* the pointer already ended */ } slide(e); });
+  rooms.addEventListener('pointermove', e => { if (scrub) slide(e); });
+  rooms.addEventListener('pointerup', () => drop(true));
+  rooms.addEventListener('pointercancel', () => drop(false));
 }
 function mapUpdate() {}
 
@@ -1357,7 +1392,7 @@ const FAR = 15;
 function isFar(it) { return Math.abs(wrap(it.theta - yaw)) * MID > FAR; }
 function land(it) {
   dissolve();
-  yawTarget = nearest(it.theta, yaw); yaw = yawTarget - 2.6 / MID; yawV = 0; snapCam = true; ph = null; turned = false; tu = tuV = 0; body.classList.remove('turned');
+  yawTarget = nearest(it.theta, yaw); yaw = yawTarget - 2.6 / MID; yawV = 0; snapCam = true; ph = null;
 }
 // anyone who sets off while the lights are still coming on gets all of them at once
 function endIntro() {
@@ -1366,7 +1401,7 @@ function endIntro() {
   mode = 'walk'; kPos = 1.9; yawV = 0; body.classList.add('live');
 }
 function travel(it) {
-  endIntro(); hideWelcome(); turnTo(false);
+  endIntro(); hideWelcome();
   if (portrait() && it.kind === 'wing') it = works.find(w => w.wing === it.wing);     // upright, a room begins with its first painting
   if (isFar(it)) land(it); else yawTarget = nearest(it.theta, yaw);
 }
@@ -1374,7 +1409,7 @@ function focus(w) {
   if (!w) return;
   endIntro(); hideWelcome();
   closeIndex();
-  if (isFar(w) || tu > .04) {                           // arrive just before it, then step in
+  if (isFar(w)) {                           // arrive just before it, then step in
     land(w); walkPose(yaw, camPos, camLook, 0, lookSide); cp = polar(camPos); cl = polar(camLook); cpV = [0, 0, 0]; clV = [0, 0, 0]; snapCam = false;
   }
   const was = mode;
@@ -1430,10 +1465,10 @@ function fillPanel(w) {
   }
 }
 
-// on phones a title keeps to one line: long ones are set a little smaller rather than cut off
+// a title keeps to one line: long ones are set a little smaller rather than cut off
 function fitCaption() {
   const e = $('#facing-title'); e.style.fontSize = '';
-  if (innerWidth <= 820 && e.scrollWidth > e.clientWidth + 1) e.style.fontSize = Math.max(16, parseFloat(getComputedStyle(e).fontSize) * e.clientWidth / e.scrollWidth * .985) + 'px';
+  if (e.scrollWidth > e.clientWidth + 1) e.style.fontSize = Math.max(13, parseFloat(getComputedStyle(e).fontSize) * e.clientWidth / e.scrollWidth * .96) + 'px';
 }
 function fitTitle() {
   const e = $('#p-title'); e.style.fontSize = '';
@@ -1697,8 +1732,6 @@ $('#btn-sound').addEventListener('click', () => {
   $('#btn-sound').setAttribute('aria-pressed', String(on));
   $('#menu-sound-state').textContent = on ? 'On' : 'Off';
 });
-$('#btn-out').addEventListener('click', () => turnTo(!turned));
-$('#out-back').addEventListener('click', () => turnTo(false));
 $('#cta').addEventListener('click', () => { if (mode === 'walk') focus(facing()); });
 $('#btn-full').addEventListener('click', () => {
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
@@ -1743,8 +1776,7 @@ function canStep() {
   return mode !== 'intro' && melt < .3 && performance.now() - lastStep > PACE && Math.abs(wrap(yawTarget - yaw)) * MID < .7;
 }
 function paced(dir) {
-  if (turned) { turnTo(false); lastStep = performance.now(); return true; }
-  if (tu > .02 || !canStep()) return false;
+  if (!canStep()) return false;
   lastStep = performance.now();
   step(dir);
   body.classList.add('walked');
@@ -1785,7 +1817,6 @@ canvas.addEventListener('pointerup', e => {
   canvas.classList.remove('grabbing');
   down = null; dragging = false;
   if (wasDrag) return;
-  if (turned) { turnTo(false); return; }
   ptrX = e.clientX; ptrY = e.clientY;
   const w = pick();
   if (!w) { if (mode === 'focus') unfocus(); return; }
@@ -1815,7 +1846,7 @@ addEventListener('keydown', e => {
   if (mode === 'intro') { if (intro && (e.key === 'Escape' || e.key === ' ')) skipIntro(); return; }
   if (e.key === 'Escape' && body.classList.contains('menu-open')) { closeMenu(); return; }
   if (e.key === 'Escape') {
-    if (Z.open) closeZoom(); else if (body.classList.contains('abouting')) closeAbout(); else if (body.classList.contains('welcoming')) hideWelcome(); else if (turned) turnTo(false); else if (body.classList.contains('indexing')) closeIndex(); else unfocus();
+    if (Z.open) closeZoom(); else if (body.classList.contains('abouting')) closeAbout(); else if (body.classList.contains('welcoming')) hideWelcome(); else if (body.classList.contains('indexing')) closeIndex(); else unfocus();
     return;
   }
   if (Z.open) {
@@ -2057,8 +2088,6 @@ function frame(now) {
     const stepM = Math.abs(wrap(yaw - prev)) * MID;
     walked += stepM;
     const bob = Math.sin(walked * 2.2) * .025 * clamp(stepM / dt / 3, 0, 1);
-    if (!portrait() && (turned || tu)) { turnTo(false); tu = 0; }
-    [tu, tuV] = spring(tu, turned ? 1 : 0, tuV, .95, dt); if (!turned && tu < .001) tu = tuV = 0;
     walkPose(yaw + pull / MID, wantPos, wantLook, portrait() ? bob * .5 : bob, lookSide, dt);
     wantLook.addScaledVector(tmp.set(Math.cos(yaw), 0, Math.sin(yaw)), -hd * pxS * .5); wantLook.y -= pyS * .45;
     shared.uAmb.value = damp(shared.uAmb.value, WALL_AMB, 2, dt);
@@ -2069,7 +2098,7 @@ function frame(now) {
     // the view holds still, so it stays perfectly sharp; only a finger or a drag pulls it along
     wantPos.copy(c.pos).addScaledVector(c.T, pull * .5);
     wantLook.copy(c.look).addScaledVector(c.T, pull * .5);
-    shared.uAmb.value = damp(shared.uAmb.value, WALL_AMB * .8, 1.6, dt);
+    shared.uAmb.value = damp(shared.uAmb.value, WALL_AMB * .93, 1.6, dt);
     kPos = damp(kPos, 2.8, .5, dt);
   }
 
@@ -2125,9 +2154,12 @@ function frame(now) {
     w.mat.uniforms.uLamp.value = damp(w.mat.uniforms.uLamp.value, I * dim, 6, dt);
     w.mat.uniforms.uHover.value = damp(w.mat.uniforms.uHover.value, w === hoverW ? 1 : 0, 8, dt);
     for (const fm of w.mats) fm.m.envMapIntensity = .04 + I * .575 + full * .385;
-    w.shadowMat.opacity = .16 * I + .2 * amb;
+    w.shadowMat.opacity = .2 * I + .22 * amb;
   }
   for (const pt of portalTexts) pt.m.color.setScalar(.08 + amb * .92);
+  // up close only this painting's own name tag stays: its neighbour's would be cut off by the card or the edge of the screen
+  const alone = mode === 'focus';
+  for (const tm of textMats) if (tm.label) tm.m.opacity = damp(tm.m.opacity, alone && tm.lamp !== focusLamp ? 0 : 1, 7, dt);
   for (const tm of textMats) tm.m.color.setScalar(tm.label ? Math.min(1, .05 + amb * .75 + lampI[tm.lamp] * .3) : .03 + lampI[tm.lamp] * .5 + amb * .5);
   for (let i = 0; i < NL; i++) {
     fixtures.lens.setColorAt(i, lc.setRGB(1, .82, .6).multiplyScalar(.04 + lampI[i] * 6));
@@ -2154,6 +2186,7 @@ function frame(now) {
   lastCam.copy(camPos); lastLook.copy(camLook); lastFov = camera.fov;
   if (moved > 2e-7 || melt > 0 || mode === 'intro') lastMove = now;
   resting = now - lastMove > 90;
+  veiled(now);
   if (!resting) { render(); govern(now); return; }
   if (Math.abs(shared.uAmb.value - lastAmb) > .0004 || hoverW !== lastHover) shots = Math.min(shots, 6);
   lastAmb = shared.uAmb.value; lastHover = hoverW;
