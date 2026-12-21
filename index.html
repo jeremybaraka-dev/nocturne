@@ -7,7 +7,12 @@
 <meta property="og:type" content="website">
 <meta property="og:title" content="Nocturne — a night gallery of hidden meanings">
 <meta property="og:description" content="Walk a lamp-lit hall of sixty paintings that mean more than they show, from Stańczyk to The Last Supper.">
-<meta name="twitter:card" content="summary">
+<meta property="og:url" content="https://nocturne-topaz.vercel.app/">
+<meta property="og:image" content="https://nocturne-topaz.vercel.app/og.jpg">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="672">
+<meta property="og:image:alt" content="A curved, lamp-lit hall of gold-framed paintings beside tall windows onto a moonlit sea">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='11' fill='%230e0c0a'/%3E%3Cg transform='translate%284 4%29' fill='none' stroke='%23e8cf94' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.5 5.2h27' stroke-width='1.8'/%3E %3Cpath d='M10.2 8.4h19.6' stroke-width='1.3'/%3E %3Cpath d='M12.4 8.6c-3.4 0-5.6 1.9-5.6 4.4 0 2.2 1.7 3.8 3.8 3.8 1.8 0 3.1-1.3 3.1-3 0-1.4-1-2.4-2.3-2.4-1.1 0-1.9.8-1.9 1.8' stroke-width='1.35'/%3E %3Cpath d='M27.6 8.6c3.4 0 5.6 1.9 5.6 4.4 0 2.2-1.7 3.8-3.8 3.8-1.8 0-3.1-1.3-3.1-3 0-1.4 1-2.4 2.3-2.4 1.1 0 1.9.8 1.9 1.8' stroke-width='1.35'/%3E %3Cpath d='M13.8 12.6c1.8 1.5 3.9 2.2 6.2 2.2s4.4-.7 6.2-2.2' stroke-width='1.1' opacity='.8'/%3E %3Cpath d='M14.6 17.4h10.8' stroke-width='1.3'/%3E %3Cpath d='M15 18.2l.5 15.6M25 18.2l-.5 15.6' stroke-width='1.5'/%3E %3Cpath d='M18.3 19v14.6M21.7 19v14.6' stroke-width='.8' opacity='.6'/%3E %3Cpath d='M13.2 34.4h13.6' stroke-width='1.4'/%3E %3Cpath d='M10.6 37.4h18.8' stroke-width='1.8'/%3E%3C/g%3E%3C/svg%3E">
 <title>Nocturne — a night gallery of hidden meanings</title>
 <meta name="description" content="Walk a white, lamp-lit hall of sixty paintings that mean more than they show, from Stańczyk and the Allegory of Satan to The Last Supper. Step close to any of them, read what it means and find the detail that gives it away.">
@@ -16,7 +21,7 @@
 <link rel="preconnect" href="https://upload.wikimedia.org" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400;1,500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=60">
+<link rel="stylesheet" href="style.css?v=74">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
@@ -29,13 +34,13 @@
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/environments/RoomEnvironment.js" crossorigin>
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/postprocessing/Pass.js" crossorigin>
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/utils/BufferGeometryUtils.js" crossorigin>
-<link rel="modulepreload" href="js/main.js?v=66">
-<link rel="modulepreload" href="js/works.js?v=64">
+<link rel="modulepreload" href="js/main.js?v=72">
+<link rel="modulepreload" href="js/works.js?v=71">
 <link rel="modulepreload" href="js/audio.js?v=50">
 <link rel="modulepreload" href="js/ornament.js?v=60">
-<link rel="modulepreload" href="js/windows.js?v=60">
+<link rel="modulepreload" href="js/windows.js?v=71">
 <link rel="modulepreload" href="js/night.js?v=64">
-<link rel="modulepreload" href="js/furniture.js?v=64">
+<link rel="modulepreload" href="js/furniture.js?v=71">
 </head>
 <body>
 
@@ -82,8 +87,9 @@
     </span>
     <span class="brand-text"><span id="brand-word">Nocturne</span><small>Night gallery</small></span>
   </button>
-  <nav class="wings" id="wingnav" aria-label="Wings of the gallery"><span class="wing-ink" id="wing-ink" aria-hidden="true"></span></nav>
+  <nav class="wings" id="wingnav" aria-label="Rooms of the gallery"><span class="wing-ink" id="wing-ink" aria-hidden="true"></span></nav>
   <div class="top-right">
+    <button class="txt" id="btn-about" aria-pressed="false">About</button>
     <div class="seg" role="tablist" aria-label="View">
       <button role="tab" id="tab-room" aria-selected="true">Hall</button>
       <button role="tab" id="tab-index" aria-selected="false">Index</button>
@@ -103,9 +109,10 @@
 
 <!-- ───────── Phone menu ───────── -->
 <nav id="menu" aria-hidden="true" aria-label="Menu">
-  <p class="menu-label">The four wings</p>
+  <p class="menu-label">The four rooms</p>
   <ol class="menu-wings" id="menu-wings"></ol>
   <div class="menu-foot">
+    <button class="menu-link" id="menu-about">About the gallery <span>What it is</span></button>
     <button class="menu-link" id="menu-index">The full collection <span id="menu-count">60 works</span></button>
     <button class="menu-link" id="menu-sound">Light-switch sounds <span id="menu-sound-state">On</span></button>
   </div>
@@ -170,11 +177,63 @@
   </div>
 </aside>
 
+<!-- ───────── Welcome: two sentences for a first visit ───────── -->
+<aside id="welcome" aria-label="Welcome">
+  <p class="eyebrow">Welcome to Nocturne</p>
+  <h2>Every painting here is hiding something.</h2>
+  <p>Sixty paintings, chosen for what they mean. Walk the hall, step close to any of them, and find the detail that gives it away.</p>
+  <div class="welcome-acts">
+    <button class="ink" id="welcome-begin">Begin the walk</button>
+    <button class="quiet" id="welcome-about">About the gallery</button>
+  </div>
+</aside>
+
+<!-- ───────── About ───────── -->
+<section id="about" aria-label="About Nocturne">
+  <div class="about-in">
+    <header class="about-top">
+      <div class="about-hero">
+        <div>
+          <p class="eyebrow">About Nocturne</p>
+          <h2>Every painting here is hiding something.</h2>
+          <p class="about-first">Nocturne is a night gallery you can walk through. It brings together sixty paintings from museums and collections around the world that you could never see side by side.</p>
+        </div>
+        <figure>
+          <button id="about-example" aria-label="See Stańczyk in the hall"><img id="about-pic" alt="Stańczyk by Jan Matejko: a jester in red slumped in a chair while a ball goes on behind him"></button>
+          <figcaption><b>Take this one.</b> Behind the door the court is dancing. On the table lies a letter: a city has been lost. Only the jester has understood it.</figcaption>
+        </figure>
+      </div>
+      <div class="about-lead">
+        <p>They were not chosen because they are famous. They were chosen because of what they mean: a jester who is the only one in the palace to understand the news, a man playing chess for his soul, an angel whose painter refused to explain her.</p>
+        <p>Most museums tell you when a picture was painted. Here you are told what it is trying to say, and where to look to see it for yourself.</p>
+      </div>
+    </header>
+
+    <h3>How to visit</h3>
+    <ol class="about-how">
+      <li><i>1</i><b>Walk</b><p>Scroll, swipe or use the arrow keys. Each gesture takes you to one painting, so there is time to look.</p></li>
+      <li><i>2</i><b>Step closer</b><p>Choose a painting to read its meaning. Then open <em>Look closer</em> for the detail most people miss.</p></li>
+      <li><i>3</i><b>Inspect</b><p>See it alone and in high resolution, close enough to follow the brush.</p></li>
+    </ol>
+
+    <h3>The four rooms</h3>
+    <ul class="about-rooms" id="about-rooms"></ul>
+
+    <footer class="about-foot">
+      <p>The paintings belong to the museums named beside them. The images are in the public domain and come from <a href="https://commons.wikimedia.org" target="_blank" rel="noopener">Wikimedia Commons</a>. The interpretations are short introductions, not the last word: the best paintings always keep something back.</p>
+      <div class="welcome-acts">
+        <button class="ink" data-begin>Enter the hall</button>
+        <button class="quiet" id="about-index">See the full collection</button>
+      </div>
+    </footer>
+  </div>
+</section>
+
 <!-- ───────── Index ───────── -->
 <section id="index" aria-hidden="true" aria-label="Index of works">
   <div class="index-head">
     <h2>The collection</h2>
-    <p>Sixty works in four wings, hung by what they mean. Choose one and you will be walked straight to it.</p>
+    <p>Sixty paintings in four rooms, hung by what they mean. Choose one and you will be taken straight to it.</p>
     <input type="search" id="search" placeholder="Search by title, artist or year" autocomplete="off" aria-label="Search the collection">
   </div>
   <div id="index-list"></div>
@@ -202,6 +261,6 @@
 
 <noscript><p class="nojs">Nocturne needs JavaScript and WebGL to open its doors.</p></noscript>
 
-<script type="module" src="js/main.js?v=66"></script>
+<script type="module" src="js/main.js?v=72"></script>
 </body>
 </html>

@@ -34,7 +34,8 @@ It holds up under a crowd because there is no server code at all. The page, styl
 
 - **Walk:** scroll, swipe, drag, or use ← → (one painting per gesture, at a calm pace)
 - **Step closer:** click or tap a painting; click it again to inspect it full screen
-- **Jump:** use the wings in the header, the timeline at the bottom, or the Index
+- **Jump:** use the rooms in the header, the timeline at the bottom, or the Index
+- **About:** a short welcome greets first-time visitors, and the About page explains the idea behind the gallery
 - **Link to a painting:** add its id to the address, e.g. `#satan` or `#mona`
 
 ## On phones
@@ -43,7 +44,7 @@ A narrow screen cannot hold the whole hall, so phones get their own version:
 
 - a lower, more intimate hall, and the camera looks along it at three-quarters, so the current painting sits just left of centre and the next ones recede to the right
 - the camera steps back for wide works, and the close-up lens widens just enough for large paintings to fit above the card
-- a full-width header with an index button and a menu of the four wings; a centred caption with "Step closer", round arrows and the timeline
+- a full-width header with an index button and a menu of the four rooms; a centred caption with "Step closer", round arrows and the timeline
 - swipe left or up to walk on, tap a painting to step closer, drag the card down to step back
 - a lighter renderer (fewer pixels, less multisampling, a smaller reflection) for phone graphics chips
 

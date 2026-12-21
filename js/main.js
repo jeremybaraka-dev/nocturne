@@ -3,10 +3,10 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { WORKS, WINGS, img, source } from './works.js?v=64';
-import { layoutBays, BAY_GLSL, buildWindows } from './windows.js?v=60';
+import { WORKS, WINGS, img, source } from './works.js?v=71';
+import { layoutBays, BAY_GLSL, buildWindows } from './windows.js?v=71';
 import { buildNight } from './night.js?v=64';
-import { furnish } from './furniture.js?v=64';
+import { furnish } from './furniture.js?v=71';
 import { Sound } from './audio.js?v=50';
 import { damaskTexture, friezeTexture, cofferTexture, carving, REPEAT } from './ornament.js?v=60';
 
@@ -220,7 +220,7 @@ function wallMaterial(inner) {
         float dm = texture2D(uDam, vD).r;
         // the lamps hang above, so the upper edge of the relief catches light and the lower edge falls into shade
         float edge = texture2D(uDam, vD - vec2(0., .0045)).r - texture2D(uDam, vD + vec2(0., .0045)).r;
-        alb = mix(alb, alb * vec3(.885, .868, .832), dm * zone);
+        alb = mix(alb, alb * vec3(.892, .866, .834), dm * zone);
         alb += edge * zone * vec3(.05, .049, .046);
         float sk = step(y, .17);
         alb = mix(alb, vec3(.93, .925, .91), sk);
@@ -231,7 +231,7 @@ function wallMaterial(inner) {
         vec2 uf = vec2(${inner ? '-' : ''}vF, (y - ${Y_FR.toFixed(3)}) / ${FR_H.toFixed(3)});
         vec2 fz = texture2D(uFri, uf).rg;
         float lift = texture2D(uFri, uf - vec2(0., .014)).r - texture2D(uFri, uf + vec2(0., .014)).r;
-        vec3 ground = vec3(.74, .705, .635), gold = vec3(.80, .58, .27);
+        vec3 ground = vec3(.74, .705, .635), gold = vec3(.74, .575, .315);
         alb = mix(alb, mix(ground, vec3(.95, .94, .915), smoothstep(.1, .5, fz.r)) + lift * .13, inF);
         alb = mix(alb, gold * (.85 + lift * .9), inF * smoothstep(.35, .7, fz.g));
         // gilded fillets under and over it
@@ -242,7 +242,7 @@ function wallMaterial(inner) {
         float cove = smoothstep(uH - 1.6, uH - .05, y) * .5;
         float glow = step(${(Y_COR + .3).toFixed(3)}, y) * exp(-(y - ${(Y_COR + .3).toFixed(3)}) * 2.6);           // light hidden behind the cornice
         float ao = mix(.6, 1., smoothstep(0., .45, y));
-        vec3 col = alb * (vec3(.97, .975, 1.) * uAmb * (grad + cove * .55) + vec3(1., .84, .62) * uAmb * glow * .5 + vec3(1., .86, .7) * light * .6) * ao;
+        vec3 col = alb * (vec3(1., .985, .952) * uAmb * (grad + cove * .55) + vec3(1., .84, .62) * uAmb * glow * .5 + vec3(1., .87, .71) * light * .58) * ao;
         gl_FragColor = vec4(col, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -516,8 +516,8 @@ let dust;
 // brass stanchions and red velvet rope before the paintings
 const hideable = [...windows.far, ...night.far];                                 // things that can be round the bend
 {
-  const brass = new THREE.MeshStandardMaterial({ color: 0xc9a259, metalness: 1, roughness: .24 });
-  const velvet = new THREE.MeshStandardMaterial({ color: 0x7a0f1c, roughness: .82, metalness: 0, envMapIntensity: .5 });
+  const brass = new THREE.MeshStandardMaterial({ color: 0xbf9d62, metalness: 1, roughness: .28 });
+  const velvet = new THREE.MeshStandardMaterial({ color: 0x560a17, roughness: .9, metalness: 0, envMapIntensity: .45 });
   const post = mergeGeometries([
     new THREE.CylinderGeometry(.02, .024, .9, 10, 1, true).translate(0, .46, 0),
     new THREE.CylinderGeometry(.13, .15, .03, 20, 1, true).translate(0, .015, 0),
@@ -543,7 +543,7 @@ const hideable = [...windows.far, ...night.far];                                
 }
 
 // a classical doorway at the entrance to every wing, its name in gilded letters on the lintel
-const portalTexts = [];
+const portalTexts = [], doorStone = [];
 function drawInscription(pt) {
   const x = pt.c.getContext('2d', { willReadFrequently: true }), W = pt.c.width, Hc = pt.c.height;
   x.clearRect(0, 0, W, Hc);
@@ -559,10 +559,11 @@ function drawInscription(pt) {
   pt.tex.needsUpdate = true;
 }
 {
-  const stone = new THREE.MeshStandardMaterial({ color: 0xefebe3, roughness: .82, metalness: 0, envMapIntensity: .9 });
-  const trim = new THREE.MeshStandardMaterial({ color: 0xe6e1d6, roughness: .6, metalness: 0, envMapIntensity: 1 });
+  const stone = new THREE.MeshStandardMaterial({ color: 0xd8d1c4, roughness: .82, metalness: 0 });
+  const trim = new THREE.MeshStandardMaterial({ color: 0xe0d9cc, roughness: .6, metalness: 0 });
   const hP = MOBILE ? 3.3 : 3.75, pw = .82, pd = .6;
-  const fluteM = new THREE.MeshStandardMaterial({ color: 0xd9d3c7, roughness: .9 });
+  const fluteM = new THREE.MeshStandardMaterial({ color: 0xb9b1a3, roughness: .9 });
+  doorStone.push(stone, trim, fluteM);
   const fluteG = new THREE.BoxGeometry(.035, hP - 1.1, .01);
   for (const po of portals) {
     const th = po.theta;
@@ -601,8 +602,8 @@ function drawInscription(pt) {
 
 /* ───────────────────────── Frames ───────────────────────── */
 const FINISH = {
-  gold:     () => new THREE.MeshStandardMaterial({ color: 0xcfa355, metalness: 1, roughness: .34, vertexColors: true, envMapIntensity: 0 }),
-  paleGold: () => new THREE.MeshStandardMaterial({ color: 0xe0c98f, metalness: .95, roughness: .42, vertexColors: true, envMapIntensity: 0 }),
+  gold:     () => new THREE.MeshStandardMaterial({ color: 0xc8a565, metalness: 1, roughness: .34, vertexColors: true, envMapIntensity: 0 }),
+  paleGold: () => new THREE.MeshStandardMaterial({ color: 0xd6c194, metalness: .95, roughness: .42, vertexColors: true, envMapIntensity: 0 }),
   ebony:    () => new THREE.MeshStandardMaterial({ color: 0x3a2014, metalness: .1, roughness: .42, vertexColors: true, envMapIntensity: 0 }),
   black:    () => new THREE.MeshStandardMaterial({ color: 0x111111, metalness: .2, roughness: .35, vertexColors: true, envMapIntensity: 0 }),
   linen:    () => new THREE.MeshStandardMaterial({ color: 0xe9e2d0, metalness: 0, roughness: .95, vertexColors: true, envMapIntensity: 0 }),
@@ -820,16 +821,17 @@ async function drawWallText() {
     const c = document.createElement('canvas'); c.width = 1600; c.height = 1000;
     const x = c.getContext('2d', { willReadFrequently: true });
     x.textAlign = 'center';
-    x.fillStyle = '#8a6526'; x.font = 'italic 400 250px "Cormorant Garamond", Georgia, serif';
+    x.fillStyle = '#8a6526'; x.font = 'italic 500 250px "Cormorant Garamond", Georgia, serif';
     x.fillText(wing.no, 800, 290);
-    x.fillStyle = '#0f0d0b'; x.font = '500 128px "Cormorant Garamond", Georgia, serif';
+    x.fillStyle = '#0b0907'; x.font = '600 142px "Cormorant Garamond", Georgia, serif';
     let yy = 470;
     for (const l of wrapText(x, wing.name, 1500)) { x.fillText(l, 800, yy); yy += 130; }
-    x.fillStyle = '#4a4036'; x.font = '500 44px Inter, sans-serif';
+    x.fillStyle = '#3a3128'; x.font = '600 42px Inter, sans-serif'; if ('letterSpacing' in x) x.letterSpacing = '5px';
     x.fillText(wing.span, 800, yy + 6);
-    x.font = 'italic 500 58px "Cormorant Garamond", Georgia, serif'; x.fillStyle = '#26211c';
+    if ('letterSpacing' in x) x.letterSpacing = '0px';
+    x.font = 'italic 600 64px "Cormorant Garamond", Georgia, serif'; x.fillStyle = '#15110d';
     yy += 100;
-    for (const l of wrapText(x, wing.blurb, 980)) { x.fillText(l, 800, yy); yy += 66; }
+    for (const l of wrapText(x, wing.blurb, 980)) { x.fillText(l, 800, yy); yy += 70; }
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso;
     const m = new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false });
     const mesh = onWall(new THREE.Mesh(bend(new THREE.PlaneGeometry(3.2, 2, 24, 1), it.r + (it.side ? .015 : -.015), !!it.side), m), it.theta, it.r + (it.side ? .015 : -.015), 2.45, it.side);
@@ -842,8 +844,8 @@ drawWallText();
 
 const key = new THREE.SpotLight(0xffe6c4, 0, 14, .45, .65, 1.2);
 scene.add(key, key.target);
-const hemi = new THREE.HemisphereLight(0xf2f2f5, 0x26221e, 0);
-const sun = new THREE.DirectionalLight(0xfff4e2, 0);
+const hemi = new THREE.HemisphereLight(0xf6f0e6, 0x2a241e, 0);
+const sun = new THREE.DirectionalLight(0xffeed6, 0);
 scene.add(hemi, sun, sun.target);
 
 /* ───────────────────────── Post ───────────────────────── */
@@ -881,8 +883,10 @@ const finish = pass({ tMap: { value: sceneRT.texture }, tGlow: { value: glowA.te
     c = neutral(clamp(c, 0., 12.) + texture2D(tGlow, vUv).rgb * uGlow);
     c = mix(c * 12.92, 1.055 * pow(max(c, vec3(.0031308)), vec3(1. / 2.4)) - .055, step(.0031308, c));
     vec2 d = (vUv - .5) * vec2(uAspect, 1.) / max(uAspect, 1.);
-    c *= mix(.84, 1., smoothstep(1.1, .3, length(d * 1.25)));
-    c = mix(c, c * c * (3. - 2. * c), .14) * vec3(1.012, 1., .982);
+    // split tone: a trace of moonlight in the shadows, of candlelight in the highlights
+    c += mix(vec3(-.003, .0005, .009), vec3(.007, .001, -.011), smoothstep(.12, .85, dot(c, vec3(.3, .59, .11))));
+    c *= mix(.86, 1., smoothstep(1.1, .3, length(d * 1.25)));
+    c = mix(c, c * c * (3. - 2. * c), .14) ;
     c = clamp(c, 0., 1.); if (uMix > 0.) c = mix(c, texture2D(tPrev, vUv).rgb, uMix);
     gl_FragColor = vec4(c, 1.); }`);
 const prevRT = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });
@@ -1025,7 +1029,7 @@ wingNav.insertAdjacentHTML('beforeend', WINGS.map((w, i) => `<button data-w="${i
 wingNav.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const it = items.find(x => x.kind === 'wing' && x.wing === WINGS[+b.dataset.w]);
-  closeIndex(); unfocus();
+  closeIndex(); closeAbout(); unfocus();
   travel(it);
 });
 function markWing(wg) {
@@ -1159,12 +1163,12 @@ function endIntro() {
   mode = 'walk'; kPos = 1.9; yawV = 0; body.classList.add('live');
 }
 function travel(it) {
-  endIntro();
+  endIntro(); hideWelcome();
   if (isFar(it)) land(it); else yawTarget = nearest(it.theta, yaw);
 }
 function focus(w) {
   if (!w) return;
-  endIntro();
+  endIntro(); hideWelcome();
   closeIndex();
   if (isFar(w)) {                                       // arrive just before it, then step in
     land(w); walkPose(yaw, camPos, camLook, 0, lookSide); cp = polar(camPos); cl = polar(camLook); cpV = [0, 0, 0]; clV = [0, 0, 0]; snapCam = false;
@@ -1266,7 +1270,7 @@ $('#t-look').addEventListener('click', () => showTab('look'));
 }
 function openIndex() {
   if (mode === 'intro') return;
-  closeMenu();
+  closeMenu(); closeAbout(); hideWelcome();
   body.classList.add('indexing');
   $('#btn-index').setAttribute('aria-pressed', 'true');
   $('#index').setAttribute('aria-hidden', 'false');
@@ -1280,10 +1284,56 @@ function closeIndex() {
   $('#tab-index').setAttribute('aria-selected', 'false'); $('#tab-room').setAttribute('aria-selected', 'true');
 }
 $('#tab-index').addEventListener('click', openIndex);
-$('#tab-room').addEventListener('click', closeIndex);
-$('#brand').addEventListener('click', () => { closeZoom(); closeIndex(); unfocus(); });
+$('#tab-room').addEventListener('click', () => { closeIndex(); closeAbout(); });
+$('#brand').addEventListener('click', () => { closeZoom(); closeIndex(); closeAbout(); unfocus(); });
 $('#tab-room').textContent = 'Hall';
 $('#btn-index').addEventListener('click', () => body.classList.contains('indexing') ? closeIndex() : openIndex());
+
+/* ───────────────────────── About and welcome ───────────────────────── */
+const about = $('#about'), welcome = $('#welcome');
+$('#about-rooms').innerHTML = WINGS.map((wg, k) => {
+  const ws = works.filter(w => w.wing === wg), face = works.find(w => w.work.id === ['chess', 'crossroads', 'dream', 'caesar'][k]) || ws[0];
+  return `<li><button data-w="${k}"><span class="room-pic"><img data-src="${img(face.work, 500)}" alt=""></span><span class="room-txt"><i>${wg.no}</i><b>${esc(wg.name)}</b><small>${esc(wg.blurb)}</small><em>${ws.length} paintings</em></span></button></li>`;
+}).join('');
+function openAbout() {
+  hideWelcome(); closeMenu(); closeIndex(); endIntro();
+  const ex = works.find(w => w.work.id === 'stanczyk'); if (!$('#about-pic').src) $('#about-pic').src = img(ex.work, 960);
+  $('#tab-room').setAttribute('aria-selected', 'false');
+  for (const i of about.querySelectorAll('img[data-src]')) { i.src = i.dataset.src; i.removeAttribute('data-src'); }
+  about.inert = false; about.scrollTop = 0; body.classList.add('abouting');
+  $('#btn-about').setAttribute('aria-pressed', 'true');
+}
+function closeAbout() {
+  if (!body.classList.contains('abouting')) return;
+  if (!body.classList.contains('indexing')) $('#tab-room').setAttribute('aria-selected', 'true');
+  about.inert = true; body.classList.remove('abouting'); $('#btn-about').setAttribute('aria-pressed', 'false');
+}
+about.inert = true;
+$('#btn-about').addEventListener('click', () => body.classList.contains('abouting') ? closeAbout() : openAbout());
+$('#menu-about').addEventListener('click', openAbout);
+for (const b of about.querySelectorAll('[data-begin]')) b.addEventListener('click', closeAbout);
+$('#about-example').addEventListener('click', () => { closeAbout(); focus(works.find(w => w.work.id === 'stanczyk')); });
+$('#about-index').addEventListener('click', () => { closeAbout(); openIndex(); });
+$('#about-rooms').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  closeAbout(); unfocus(); travel(items.find(x => x.kind === 'wing' && x.wing === WINGS[+b.dataset.w]));
+});
+// first-time visitors are told in two sentences what this place is, once the lights are up. It never blocks the hall:
+// the first step anyone takes puts it away.
+const MET = 'nocturne-met';
+const met = () => { try { return localStorage.getItem(MET); } catch (e) { return null; } };
+function showWelcome() {
+  if (met() || location.hash.length > 1 || mode !== 'walk' || body.classList.contains('abouting') || body.classList.contains('indexing') || body.classList.contains('menu-open')) return;
+  welcome.inert = false; body.classList.add('welcoming');
+}
+function hideWelcome() {
+  if (!body.classList.contains('welcoming')) return;
+  body.classList.remove('welcoming'); welcome.inert = true;
+  try { localStorage.setItem(MET, '1'); } catch (e) { /* private browsing */ }
+}
+welcome.inert = true;
+$('#welcome-begin').addEventListener('click', hideWelcome);
+$('#welcome-about').addEventListener('click', openAbout);
 
 /* ───────────────────────── Phone menu ───────────────────────── */
 const menu = $('#menu');
@@ -1294,7 +1344,7 @@ $('#menu-wings').innerHTML = WINGS.map((wg, k) => {
 $('#menu-count').textContent = `${total} works`;
 function openMenu() {
   if (mode === 'intro') return;
-  closeIndex();
+  closeIndex(); closeAbout(); hideWelcome();
   body.classList.add('menu-open');
   menu.setAttribute('aria-hidden', 'false');
   $('#btn-menu').setAttribute('aria-expanded', 'true'); $('#btn-menu').setAttribute('aria-label', 'Close menu');
@@ -1524,7 +1574,7 @@ canvas.addEventListener('pointercancel', () => { down = null; dragging = false; 
 canvas.addEventListener('pointerleave', () => { tip.classList.remove('on'); hoverW = null; px = py = 0; });
 
 addEventListener('wheel', e => {
-  if (mode === 'intro' || Z.open || body.classList.contains('indexing') || body.classList.contains('menu-open')) return;
+  if (mode === 'intro' || Z.open || body.classList.contains('indexing') || body.classList.contains('menu-open') || body.classList.contains('abouting')) return;
   if (e.target.closest('#panel')) return;
   const now = performance.now(), gap = now - lastWheel;
   lastWheel = now;
@@ -1543,7 +1593,7 @@ addEventListener('keydown', e => {
   if (mode === 'intro') { if (intro && (e.key === 'Escape' || e.key === ' ')) skipIntro(); return; }
   if (e.key === 'Escape' && body.classList.contains('menu-open')) { closeMenu(); return; }
   if (e.key === 'Escape') {
-    if (Z.open) closeZoom(); else if (body.classList.contains('indexing')) closeIndex(); else unfocus();
+    if (Z.open) closeZoom(); else if (body.classList.contains('abouting')) closeAbout(); else if (body.classList.contains('welcoming')) hideWelcome(); else if (body.classList.contains('indexing')) closeIndex(); else unfocus();
     return;
   }
   if (Z.open) {
@@ -1551,7 +1601,7 @@ addEventListener('keydown', e => {
     if (e.key === '-') zoomAt(innerWidth / 2, innerHeight / 2, 1 / 1.5);
     return;
   }
-  if (body.classList.contains('indexing')) return;
+  if (body.classList.contains('indexing') || body.classList.contains('abouting')) return;
   if (['ArrowRight', 'ArrowUp', 'd', 'D', 'w', 'W'].includes(e.key)) { paced(1); e.preventDefault(); }
   if (['ArrowLeft', 'ArrowDown', 'a', 'A', 's', 'S'].includes(e.key)) { paced(-1); e.preventDefault(); }
   if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('button')) {
@@ -1712,7 +1762,7 @@ function updateIntro(dt) {
     mode = 'walk'; yawTarget = yaw = intro.end; kPos = 3;
     body.classList.add('live');
     const id = location.hash.slice(1), w = works.find(x => x.work.id === id);
-    if (w) setTimeout(() => focus(w), 300);
+    if (w) setTimeout(() => focus(w), 300); else setTimeout(showWelcome, 500);
   }
 }
 
@@ -1825,6 +1875,7 @@ function frame(now) {
   const here = cp[0];
   for (const m of hideable) m.visible = Math.abs(wrap(m.userData.ang - here)) < 1.15;
   for (const w of works) { const v = Math.abs(wrap(w.theta - here)) < 1.1; if (w.group.visible !== v) w.group.visible = v; beams[w.lamp].visible = v; }
+  for (const m of doorStone) m.envMapIntensity = .16 + amb * .40;
   for (const [m, k] of interior.lit) m.envMapIntensity = (.10 + amb * .9) * k;
   // daylight from the laylight above, always from over your shoulder, gives round things their form
   sun.intensity = amb * 1.35;

@@ -130,9 +130,9 @@ function benchParts(tall) {
 
 export function furnish({ scene, P, RI, bays, piers, tall, aniso, chunks }) {
   const marble = new THREE.MeshStandardMaterial({ map: marbleTexture(aniso), color: 0xc9c5be, roughness: .26, metalness: 0, vertexColors: true });
-  const gilt = new THREE.MeshStandardMaterial({ color: 0xc99b48, roughness: .3, metalness: 1, vertexColors: true });
+  const gilt = new THREE.MeshStandardMaterial({ color: 0xc19e60, roughness: .3, metalness: 1, vertexColors: true });
   const petals = new THREE.MeshStandardMaterial({ color: 0xd8d0c4, roughness: .85, metalness: 0, vertexColors: true, side: THREE.DoubleSide });
-  const velvet = new THREE.MeshStandardMaterial({ color: 0x42050f, roughness: .95, metalness: 0, vertexColors: true, side: THREE.DoubleSide });
+  const velvet = new THREE.MeshStandardMaterial({ color: 0x3f0610, roughness: .95, metalness: 0, vertexColors: true, side: THREE.DoubleSide });
   // velvet catches light at grazing angles: the edges of every fold glow
   velvet.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', `
     float graze = 1. - clamp(dot(normalize(normal), normalize(vViewPosition)), 0., 1.);

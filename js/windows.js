@@ -78,7 +78,7 @@ export function buildWindows({ scene, P, RI, shared, layout, tall }) {
       void main(){ vec3 n = normalize(vN); float lit = .56 + .3 * n.x + .2 * n.y;
         vec3 c = vec3(.94, .925, .895) * lit;
         if (vK > .5) c = mix(vec3(.3, .18, .05), vec3(1., .78, .42), clamp(lit * 1.3 - .22, 0., 1.));
-        c = c * uAmb * (1. - .35 * vIn) + vec3(.16, .23, .38) * vIn * (.45 + .3 * abs(n.z)) * (1. - .5 * uAmb) + vec3(.012, .017, .03);
+        c = c * uAmb * (1. - .35 * vIn) + vec3(.145, .185, .265) * vIn * (.45 + .3 * abs(n.z)) * (1. - .5 * uAmb) + vec3(.012, .017, .03);
         gl_FragColor = vec4(c, 1.); }`,
   });
 

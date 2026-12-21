@@ -5,7 +5,7 @@
 
 export const WINGS = [
   { id: 'good', no: 'I', short: 'Good & Evil', name: 'Good & Evil', span: '1495 – 1909', tint: '#c9a45c',
-    blurb: 'A soul is being played for. Sometimes you can see by whom.' },
+    blurb: 'In each of these pictures a soul is at stake, and it has not been decided yet.' },
   { id: 'faith', no: 'II', short: 'Faith & Doubt', name: 'Faith & Doubt', span: '1503 – 1893', tint: '#8fa3b8',
     blurb: 'The moment when a person must choose what to believe, and pay for it.' },
   { id: 'death', no: 'III', short: 'Death & Time', name: 'Death & Time', span: '1533 – 1902', tint: '#a9b98b',
